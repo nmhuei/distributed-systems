@@ -1,32 +1,30 @@
 # Practical Work 1: TCP File Transfer
 
-> Bản tiếng Việt của báo cáo `01.tcp.file.transfer.tex`. Các đoạn code trích nguyên văn từ `server.c` và `client.c`, kèm số dòng.
+> Bản tiếng Việt của báo cáo `01.tcp.file.transfer.tex`. Code trích nguyên văn, kèm số dòng.
 
 ---
 
 ### 1. Tổng quan
 
-Mục tiêu (slide 49): truyền file 1–1 qua TCP/IP trên dòng lệnh, xây trên hệ thống chat có sẵn, gồm một server và một client dùng socket.
+Mục tiêu (slide 49): truyền file 1–1 qua TCP trên dòng lệnh, xây trên hệ thống chat có sẵn. Giữ nguyên mô hình chat (một kết nối TCP, gõ một dòng là gửi một dòng) và thêm:
 
-Hệ thống chat gốc là chat 1–1 trên một kết nối TCP: mỗi bên gõ một dòng là gửi đi một dòng. Bài làm giữ nguyên mô hình đó và thêm:
+- lệnh và mã phản hồi theo FTP (RFC 959): `USER`, `PASS`, `STOR`, `RETR`, `NLST`, `QUIT`; chat có tiền tố `MSG`;
+- cách đóng khung để byte của file đi chung kết nối với lệnh (mục 2);
+- 1–1 nghiêm ngặt: client thứ hai nhận `421`;
+- chế độ debug `./server -d`: in mọi dòng giao thức.
 
-- **lệnh và mã phản hồi theo FTP** (RFC 959): `USER`/`PASS`, `STOR` (upload), `RETR` (download), `NLST` (liệt kê), `QUIT`; dòng chat được gắn tiền tố `MSG` để không lẫn với lệnh;
-- **cách đóng khung dữ liệu file** để byte của file đi chung kết nối với lệnh và chat (mục 2);
-- **quy tắc 1–1 nghiêm ngặt**: khi đã có một client, client thứ hai nhận `421` và bị đóng;
-- **chế độ debug** `./server -d`: server in ra mọi dòng giao thức, dùng cho các hình ở mục 5.
-
-Cả hai chương trình viết bằng C với POSIX socket API.
+Viết bằng C, POSIX socket API.
 
 ### 2. Thiết kế giao thức
 
-FTP dùng hai kết nối TCP (lệnh và dữ liệu). Hệ thống giữ một kết nối duy nhất như chương trình chat và **ghép kênh** trên đó. Khó khăn: TCP là luồng byte, không có ranh giới thông điệp, nên bên nhận cần quy tắc để biết lệnh kết thúc ở đâu và file kết thúc ở đâu. Hai quy tắc:
+FTP dùng hai kết nối; ở đây chỉ có một, nên lệnh và dữ liệu phải **ghép kênh**. TCP là luồng byte, không có ranh giới thông điệp, nên cần hai quy tắc:
 
-1. **Dòng điều khiển là text kết thúc bằng `\n`** (byte `0x0a`): động từ + tham số cách nhau bởi dấu cách, ví dụ `STOR photo.jpg 4749\n`. Phản hồi bắt đầu bằng mã 3 chữ số.
-2. **Dữ liệu file là đúng *size* byte thô, và *size* được báo trước.** Với `STOR`, client ghi size trong lệnh; với `RETR`, server ghi size trong phản hồi `150`. Bên nhận **đếm byte**, không bao giờ tìm ký tự kết thúc.
+1. **Lệnh là một dòng text kết thúc bằng `\n`**, ví dụ `STOR photo.jpg 4749\n`. Phản hồi bắt đầu bằng mã 3 chữ số.
+2. **File là đúng *size* byte thô, *size* được báo trước**: trong lệnh `STOR`, hoặc trong phản hồi `150` của `RETR`. Bên nhận đếm byte, không tìm ký tự kết thúc.
 
-Không thể dùng ký tự phân cách cho file: dữ liệu nhị phân chứa mọi giá trị byte, kể cả `0x0a` và `0x00` (file thử 1 MiB ngẫu nhiên chứa khoảng 4.000 byte mỗi loại). Escape hoặc Base64 giải quyết được nhưng tốn thêm (Base64 làm dữ liệu tăng 33%). Báo trước độ dài chỉ tốn vài byte mỗi file và giữ nguyên dữ liệu.
+Không dùng được ký tự phân cách, vì file nhị phân chứa mọi giá trị byte, kể cả `0x0a`. Base64 thì làm dữ liệu tăng 33%. Báo trước độ dài chỉ tốn vài byte.
 
-**Hình 1: Trao đổi khi truyền một file 4.749 byte** (cùng số byte như Hình 6; màu xanh lá là byte file thô)
+**Hình 1: Trao đổi khi truyền một file 4.749 byte** (màu xanh lá: byte file thô)
 
 ![Hình 1: STOR và RETR](images/protocol.svg)
 
@@ -36,41 +34,41 @@ Không thể dùng ký tự phân cách cho file: dữ liệu nhị phân chứa
 | :--- | :--- | :--- |
 | *(connect)* | `220` / `421` | `421`: đang có client khác |
 | `USER` *name* | `331` | |
-| `PASS` *password* | `230` / `530` / `503` | `503` nếu chưa gửi `USER` |
-| `STOR` *name size* | `150`, *size* byte từ client, `226` | trước `150`: `530`, `553`, `550`; sau khi nhận đủ: `451` nếu ghi đĩa lỗi |
-| `RETR` *name* | `150` *size*, *size* byte, `226` | `530`, `553`, `550` |
-| `NLST` | `150` *size*, danh sách, `226` | cùng cách đóng khung như `RETR` |
-| `MSG` *text* | *không trả lời* | chat; server cũng gửi `MSG` |
-| `QUIT` | `221` | server đóng kết nối |
-| *(lệnh khác / thiếu tham số)* | `500` / `501` | |
+| `PASS` *password* | `230` / `530` / `503` | `503`: chưa gửi `USER` |
+| `STOR` *name size* | `150`, dữ liệu, `226` | trước `150`: `530`, `553`, `550`; ghi đĩa lỗi: `451` |
+| `RETR` *name* | `150` *size*, dữ liệu, `226` | `530`, `553`, `550` |
+| `NLST` | `150` *size*, danh sách, `226` | |
+| `MSG` *text* | *(không)* | chat, hai chiều |
+| `QUIT` | `221` | |
+| *(lệnh lạ / thiếu tham số)* | `500` / `501` | |
 
 Ba quyết định giữ cho luồng byte không bị lệch:
 
-- **Lỗi được báo trước `150`.** Server mở file trước, nếu không được thì trả `550`. Nếu `150` đi trước, client đã bắt đầu gửi byte file trong khi server lại đọc chúng như lệnh.
-- **Chat có tiền tố `MSG`**, nên một dòng chat đến lúc client đang chờ phản hồi sẽ được in ra rồi bỏ qua, không bị nhầm là phản hồi. Server xử lý tuần tự trên một luồng, nên chat không bao giờ chen vào giữa các byte của một file.
-- **Bắt buộc đăng nhập** cho lệnh file (`530`), và **tên file phải là tên trơn** (`553`): không có `/`, nên `../server.c` không thoát được khỏi thư mục của server.
+- **Lỗi báo trước `150`.** Nếu `150` đi trước rồi mới báo lỗi, client đã gửi byte file và server sẽ đọc chúng như lệnh.
+- **Chat có tiền tố `MSG`**, nên không bị nhầm là phản hồi. Server chạy một luồng, nên chat không chen vào giữa dữ liệu file.
+- **Phải đăng nhập** mới được truyền file (`530`); **tên file không chứa `/`** (`553`), nên `../server.c` không thoát được khỏi thư mục server.
 
-Hai quy tắc đóng khung khiến bên nhận luôn ở một trong hai trạng thái: đọc dòng hoặc đếm byte (Hình 2). Server dùng chúng khi `STOR`, client dùng khi `RETR`.
+Bên nhận vì vậy luôn ở một trong hai trạng thái: đọc dòng hoặc đếm byte (Hình 2).
 
-**Hình 2: Máy trạng thái đọc một kết nối**
+**Hình 2: Máy trạng thái của một kết nối**
 
 ![Hình 2: READ_CMD / READ_DATA](images/states.svg)
 
 ### 3. Tổ chức hệ thống
 
-Hệ thống gồm hai tiến trình nối với nhau bằng một kết nối TCP (Hình 3). File đi theo đường `samples/` (client) → `server_files/` (server, sau `STOR`) → `received/` (client, sau `RETR`). Mỗi tiến trình chạy một luồng duy nhất quanh `select()`: client chờ đồng thời bàn phím và socket, nên tin chat từ server hiện ra ngay cả khi người dùng không gõ. File được đọc/ghi theo khối 4 KiB, nên bộ nhớ dùng không tăng theo kích thước file.
+Hai tiến trình, một kết nối TCP (Hình 3). File đi `samples/` → `server_files/` (sau `STOR`) → `received/` (sau `RETR`). Mỗi bên chạy một luồng quanh `select()`; file được đọc/ghi theo khối 4 KiB nên bộ nhớ không tăng theo kích thước file.
 
 **Hình 3: Kiến trúc hệ thống**
 
 ![Hình 3: kiến trúc](images/architecture.svg)
 
-Bên trong, chương trình đi theo vòng đời socket client–server trong slide môn học (Hình 4; sơ đồ gốc từ Bryant & O'Hallaron, *Computer Systems: A Programmer's Perspective*). Mục 4 đi lần lượt từng ô của sơ đồ này.
+Chương trình đi theo vòng đời socket trong slide (Hình 4, gốc từ Bryant & O'Hallaron, *CS:APP*); mục 4 đi lần lượt từng ô.
 
-**Hình 4: Vòng đời socket của một phiên client–server**
+**Hình 4: Vòng đời socket client–server**
 
 ![Hình 4: Connection Lifecycle](images/lifecycle.svg)
 
-Server chờ trên ba descriptor (Hình 5): socket lắng nghe, socket của client đang kết nối (`cfd` trong hình, `s.fd` trong code), và bàn phím của người vận hành để chat. Socket lắng nghe luôn nằm trong tập theo dõi, kể cả khi đã có client; đó là cách quy tắc 1–1 hoạt động (mục 4.4).
+Server chờ trên ba descriptor (Hình 5): socket lắng nghe, socket của client (`cfd` trong hình, `s.fd` trong code) và bàn phím (chat). Socket lắng nghe luôn được theo dõi, kể cả khi đã có client; nhờ vậy mới từ chối được client thứ hai (mục 4.4).
 
 **Hình 5: Vòng lặp sự kiện của server**
 
@@ -78,20 +76,18 @@ Server chờ trên ba descriptor (Hình 5): socket lắng nghe, socket của cli
 
 ---
 
-### 4. Cài đặt: đi theo vòng đời socket
-
-Mục này đi lần lượt các ô của Hình 4, từ trên xuống. Mỗi bước có đoạn code then chốt của phía đang làm việc, kèm giải thích các hàm theo thứ tự được gọi.
+### 4. Cài đặt: theo vòng đời socket
 
 | Bước | Client | Server | Mục |
 | :---: | :--- | :--- | :---: |
 | 1 | `socket` | `socket` | 4.1 |
 | 2 | | `bind`, `listen` | 4.2 |
-| 3 | `connect` (*Connection request*) | (kernel tự bắt tay) | 4.3 |
-| 4 | đọc lời chào `220` / `421` | `accept` | 4.4 |
+| 3 | `connect` | (kernel tự bắt tay) | 4.3 |
+| 4 | đọc `220` / `421` | `accept` | 4.4 |
 | 5 | `write` ↔ `read` | `read` ↔ `write` | 4.5 |
 | 6 | `close` | `close`, quay lại `accept` | 4.6 |
 
-#### 4.1. Bước 1: Cả hai phía tạo socket, `socket()`
+#### 4.1. Bước 1: `socket()` ở cả hai phía
 
 Server (`server.c:241–247`):
 
@@ -112,11 +108,11 @@ Client (`client.c:213–214`):
     if (g_sock < 0) { perror("socket"); return 1; }
 ```
 
-1. `socket(AF_INET, SOCK_STREAM, 0)` (cả hai phía): tạo một đầu cuối giao tiếp IPv4 (`AF_INET`) kiểu luồng byte tin cậy, đúng thứ tự (`SOCK_STREAM`, tức TCP). Hàm trả về một file descriptor (`sfd`, `g_sock`); lúc này socket **chưa có địa chỉ và chưa nối với ai**.
-2. `setsockopt(SO_REUSEADDR)` (server): cho phép `bind` lại cổng 2121 ngay sau khi server tắt, không phải chờ trạng thái `TIME_WAIT` (khoảng một phút).
-3. `signal(SIGPIPE, SIG_IGN)` (server; client ở dòng 208): nếu bên kia đóng kết nối đúng lúc mình đang gửi, kernel phát `SIGPIPE`, mặc định sẽ giết tiến trình. Bỏ qua tín hiệu này thì `send()` chỉ trả lỗi và chương trình tự xử lý. `mkdir` tạo thư mục `server_files/`.
+- `socket(AF_INET, SOCK_STREAM, 0)`: tạo socket TCP/IPv4, trả về một file descriptor. Lúc này socket chưa có địa chỉ, chưa nối với ai.
+- `SO_REUSEADDR`: chạy lại server ngay được, không phải chờ cổng hết `TIME_WAIT`.
+- `SIGPIPE` bị bỏ qua (client cũng vậy, dòng 208): nếu bên kia đóng kết nối giữa lúc đang gửi, `send()` chỉ trả lỗi thay vì giết tiến trình.
 
-#### 4.2. Bước 2: Server gắn địa chỉ và lắng nghe, `bind()` và `listen()`
+#### 4.2. Bước 2: server `bind()` và `listen()`
 
 Server (`server.c:249–256`):
 
@@ -131,13 +127,13 @@ Server (`server.c:249–256`):
     printf("[Server] Listening on port %d\n", port);
 ```
 
-1. `htons(port)`, `htonl(INADDR_ANY)`: đổi số sang **thứ tự byte của mạng** (big-endian). Máy x86 dùng little-endian; nếu quên bước này, cổng 2121 (`0x0849`) sẽ bị hiểu thành 18696 (`0x4908`). `INADDR_ANY` (`0.0.0.0`) nghĩa là nhận kết nối trên mọi interface.
-2. `bind()`: gắn socket với `0.0.0.0:2121` để client biết tìm server ở đâu. Nếu cổng đang bị một tiến trình khác giữ, `perror` in `bind: Address already in use`.
-3. `listen(sfd, 5)`: chuyển socket sang chế độ **thụ động**. Từ đây kernel tự trả lời bắt tay TCP và giữ tối đa 5 kết nối đã bắt tay xong trong một hàng đợi, chờ chương trình gọi `accept()`.
+- `htons`/`htonl`: đổi sang thứ tự byte của mạng (big-endian). Không đổi thì trên máy x86, cổng 2121 (`0x0849`) bị hiểu thành 18696 (`0x4908`).
+- `bind`: gắn socket với cổng 2121 trên mọi interface (`INADDR_ANY`).
+- `listen(sfd, 5)`: từ đây kernel tự bắt tay TCP với client và giữ tối đa 5 kết nối chờ `accept()`.
 
-Bước 1 và 2 phía server chính là khối `open_listenfd` trên Hình 4.
+Bước 1 + 2 chính là khối `open_listenfd` trên Hình 4.
 
-#### 4.3. Bước 3: Client kết nối tới server, `connect()`
+#### 4.3. Bước 3: client `connect()`
 
 Client (`client.c:210–229`):
 
@@ -164,16 +160,15 @@ Client (`client.c:210–229`):
     }
 ```
 
-1. `gethostbyname(host)`: đổi tên máy (`localhost` hoặc tên một máy trong mạng) thành địa chỉ IP qua `/etc/hosts` hoặc DNS, nên không phải ghi cứng IP trong chương trình.
-2. `memcpy(… h_addr_list[0] …)`: chép địa chỉ IP vừa tìm được. Địa chỉ này đã ở thứ tự byte của mạng nên chép nguyên; chỉ cổng cần `htons`.
-3. `setsockopt(IPPROTO_TCP, TCP_NODELAY)`: tắt thuật toán Nagle; lý do ở mục 5.3.
-4. `connect()`: mũi tên nét đứt *Connection request*. Kernel gửi SYN, nhận SYN-ACK, gửi ACK (bắt tay 3 bước), rồi `connect` trả về khi kết nối đã thiết lập. Server **chưa cần gọi `accept()`**: nhờ `listen()`, kernel phía server đã tự bắt tay và để kết nối nằm trong hàng đợi cho đến khi chương trình lấy ra.
+- `gethostbyname`: kết nối bằng tên máy (`localhost`, tên trong mạng), không ghi cứng IP.
+- `TCP_NODELAY`: tắt thuật toán Nagle (lý do ở mục 5.3).
+- `connect`: bắt tay 3 bước (mũi tên *Connection request*). Server **không cần đã gọi `accept()`**: kernel của server bắt tay thay nó, kết nối nằm trong hàng đợi của `listen` cho đến khi được lấy ra.
 
-Bước 1 và 3 phía client chính là khối `open_clientfd` trên Hình 4.
+Bước 1 + 3 chính là khối `open_clientfd`.
 
-#### 4.4. Bước 4: Server chấp nhận kết nối, `accept()`
+#### 4.4. Bước 4: server `accept()`
 
-`accept()` chặn chương trình cho đến khi có client, và trong lúc chặn server không đọc được lệnh của client hiện tại hay bàn phím. Vì vậy server chờ trên nhiều descriptor bằng `select()` và chỉ gọi `accept()` khi chắc chắn có kết nối đang đợi.
+`accept()` chặn chương trình; trong lúc đó server không đọc được lệnh hay bàn phím. Vì vậy server chờ bằng `select()` và chỉ `accept()` khi biết chắc có kết nối đang đợi.
 
 Server (`server.c:264–294`):
 
@@ -211,21 +206,19 @@ Server (`server.c:264–294`):
         }
 ```
 
-1. `FD_ZERO`, `FD_SET`: dựng tập descriptor cần theo dõi, làm lại ở **mỗi vòng** vì `select()` ghi đè lên tập. `sfd` luôn có mặt (dòng 267), kể cả khi đã có client.
-2. `select()`: tiến trình ngủ trong kernel cho đến khi có descriptor đọc được, nên không tốn CPU khi rảnh. `sfd` đọc được nghĩa là hàng đợi của `listen` có một kết nối đã bắt tay xong.
-3. `accept()`: lấy kết nối đó ra và trả về **một descriptor mới** `nfd` riêng cho client này. `sfd` vẫn tiếp tục lắng nghe; từ đây server có một socket để nghe và một socket để nói chuyện.
-4. Quy tắc 1–1 (dòng 282–286): nếu đã có client, server gửi `421` qua `nfd` rồi `close(nfd)`. Client thứ hai nhận câu trả lời rõ ràng; nếu server không `accept`, kernel vẫn bắt tay và client đó sẽ chờ mãi.
-5. Nếu đang rảnh: bật `TCP_NODELAY` cho socket mới (cùng lý do như client), lưu `s.fd = nfd`, gửi `220 Service ready`.
+- Tập descriptor được dựng lại mỗi vòng, vì `select()` ghi đè lên nó; `sfd` luôn có mặt (dòng 267).
+- `accept()` trả về **một socket mới** cho client đó; `sfd` vẫn tiếp tục lắng nghe.
+- Đã có client thì gửi `421` rồi đóng (dòng 282–286). Phải `accept` rồi mới từ chối: nếu bỏ mặc, kernel vẫn bắt tay và client thứ hai sẽ chờ mãi.
 
-Phía client, lần đọc đầu tiên là lời chào (`client.c:232–236`): nhận `220` thì vào phiên làm việc, nhận `421` thì đóng socket và thoát.
+Client đọc dòng đầu tiên (`client.c:232–236`): `220` thì vào phiên, `421` thì thoát.
 
-#### 4.5. Bước 5: Phiên client/server, vòng `write` ↔ `read`
+#### 4.5. Bước 5: phiên `write` ↔ `read`
 
-Đây là vùng màu vàng của Hình 4: client gửi một dòng lệnh, server đọc và trả lời, client đọc phản hồi; lặp lại cho đến khi đóng. Trong code, `write`/`read` của sơ đồ là `send()` và `recv()`/`read()`.
+Vùng màu vàng của Hình 4: client gửi một lệnh, server đọc và trả lời, client đọc phản hồi.
 
 ##### 4.5.1. Gửi: `send_all()`
 
-Client chuyển dòng người dùng gõ thành dòng giao thức trong `handle_input()` (`client.c:178–202`): dòng không bắt đầu bằng `/` thành `MSG <text>`; `/user`, `/pass`, `/stor`, `/retr`, `/list`, `/quit` gọi hàm tương ứng. Mọi lần gửi, ở cả hai phía, đều qua `send_all()` (`server.c:35–48`; client có bản giống hệt):
+Client đổi dòng người dùng gõ thành dòng giao thức (`handle_input`, `client.c:178–202`): `/stor` thành `STOR`, text thường thành `MSG`, v.v. Mọi lần gửi ở cả hai phía đều qua `send_all()` (`server.c:35–48`):
 
 ```c
 /* send() may write fewer bytes than asked: loop until everything is out. */
@@ -244,12 +237,11 @@ static int send_all(int fd, const void *buf, size_t len) {
 }
 ```
 
-1. `send()` chỉ đưa dữ liệu vào buffer gửi của kernel và có thể nhận **ít hơn `len` byte**. Hàm dịch con trỏ và lặp đến khi gửi hết.
-2. `MSG_NOSIGNAL`: nếu bên kia đã đóng, `send` trả lỗi thay vì phát `SIGPIPE`.
+`send()` có thể gửi ít hơn số byte yêu cầu, nên phải lặp đến khi hết.
 
 ##### 4.5.2. Server đọc và trả lời
 
-Khi socket client đọc được (`server.c:307–311`):
+Khi socket client có dữ liệu (`server.c:307–311`):
 
 ```c
         if (s.fd >= 0 && FD_ISSET(s.fd, &rfds)) {
@@ -259,7 +251,7 @@ Khi socket client đọc được (`server.c:307–311`):
         }
 ```
 
-Một dòng được đọc bằng `read_line()` (`server.c:68–83`; client có bản giống hệt):
+`read_line()` (`server.c:68–83`):
 
 ```c
 /* Read one '\n'-terminated line, one byte at a time, so that no byte
@@ -280,14 +272,13 @@ static int read_line(int fd, char *buf, int maxlen) {
 }
 ```
 
-1. `read(fd, &c, 1)`: đọc **đúng một byte** mỗi lần và dừng ở `\n`. Một lần đọc khối lớn có thể trả về nửa lệnh, hoặc lệnh kèm luôn những byte đầu của file đi sau `STOR photo.jpg 4749\n`. Lệnh thì ngắn nên đọc từng byte tốn ít; dữ liệu file được đọc theo khối 4 KiB. Dùng `read()` thay vì `recv()` để cùng một hàm đọc được cả socket lẫn bàn phím.
-2. Hàm trả `0` khi bên kia đã đóng (EOF), dùng ở bước 6.
+**Vì sao đọc từng byte:** đọc một khối lớn có thể lấy luôn những byte đầu của file đi ngay sau `STOR photo.jpg 4749\n`. Lệnh ngắn nên đọc từng byte tốn ít; dữ liệu file vẫn đọc theo khối 4 KiB.
 
-Dòng đọc được chuyển cho `process_cmd()` (`server.c:188–228`): hàm bỏ `\r\n` ở cuối; dòng `MSG` chỉ được in ra, không trả lời; `USER`/`PASS` kiểm tra tài khoản `admin`/`123` (trạng thái đăng nhập nằm trong `session_t`); `STOR`/`RETR` tách tên và kích thước bằng `sscanf("%255s %lld")`, trong đó `%255s` giới hạn độ dài tên đúng bằng buffer, rồi gọi `handle_stor`/`handle_retr`; `QUIT` trả `221` rồi báo đóng phiên; lệnh lạ trả `500`.
-
-Mọi phản hồi đi qua `reply()` (`server.c:50–58`), hàm định dạng dòng bằng `vsnprintf` rồi gửi bằng `send_all`. Ở chế độ debug (`-d`), `reply()` in mọi dòng gửi đi dạng `[S->C] …`, `process_cmd()` in mọi dòng nhận được dạng `[C->S] …`, và `debug_data()` in kích thước cùng 8 byte đầu (hex) của khối đầu và khối cuối mỗi file. Khi người vận hành gõ một dòng, server gửi nó cho client dạng `MSG <text>` (`server.c:296–305`).
+`process_cmd()` (`server.c:188–228`) tách động từ, kiểm tra đăng nhập, rồi gọi `handle_stor`/`handle_retr`; `QUIT` trả `221` và báo đóng phiên. Mọi phản hồi đi qua `reply()`. Với `-d`, server in mọi dòng nhận/gửi (`[C->S]`, `[S->C]`) và vài byte đầu của khối dữ liệu đầu/cuối.
 
 ##### 4.5.3. Client đọc phản hồi
+
+`wait_reply()` (`client.c:71–84`):
 
 ```c
 /* Wait for a numbered reply. Chat lines ("MSG ...") that arrive first are
@@ -306,11 +297,11 @@ static int wait_reply(char *buf, int maxlen) {
 }
 ```
 
-`wait_reply()` (`client.c:71–84`) đọc từng dòng cho đến khi gặp một phản hồi có mã: dòng `MSG` là chat đến xen giữa nên được in ra rồi bỏ qua; mã 3 chữ số (`150`, `226`, `421`, …) được trả về để hàm gọi quyết định bước tiếp. Ngoài lúc chờ phản hồi, vòng `select()` của client (`client.c:238–262`) in các dòng chat đến bất kỳ lúc nào và chuyển dòng người dùng gõ cho `handle_input()`.
+Dòng `MSG` đến xen giữa được in ra rồi bỏ qua; hàm trả về mã đầu tiên gặp được.
 
-##### 4.5.4. Một vòng có file: `STOR`
+##### 4.5.4. Truyền file lên: `STOR`
 
-Client (`do_stor`, `client.c:101–134`) lấy kích thước file bằng `stat`, mở file ở chế độ nhị phân `"rb"` **trước** khi gửi lệnh, gửi `STOR name size`, và chỉ khi nhận `150` mới gửi dữ liệu: `fread` từng khối 4 KiB rồi `send_all` đúng `n` byte vừa đọc (không dùng `strlen`, vì file có byte `0x00`), cuối cùng chờ `226`. Phía server (`server.c:96–133`):
+Client (`do_stor`, `client.c:101–134`) mở file `"rb"`, gửi `STOR name size`, chờ `150`, rồi gửi từng khối 4 KiB. Server (`server.c:96–133`):
 
 ```c
 /* Returns -1 when the connection is no longer usable. */
@@ -353,14 +344,13 @@ static int handle_stor(session_t *s, const char *name, long long fsize) {
 }
 ```
 
-1. Kiểm tra đăng nhập (`530`) và tên file (`553`, mục 2), rồi `fopen(path, "wb")`. Mở thất bại thì trả `550` **trước** `150`, lúc client chưa gửi byte nào.
-2. Sau `150`, server ở trạng thái `READ_DATA` (Hình 2): `recv` với `need = min(còn thiếu, 4096)` nên không bao giờ đọc lấn sang lệnh kế tiếp; `fwrite` ghi đúng `n` byte vừa nhận.
-3. Nếu đĩa lỗi, server vẫn đọc tiếp cho đủ *size* rồi mới trả `451`, để luồng byte không lệch.
-4. Nếu client mất kết nối giữa chừng (`recv` trả 0 trước khi đủ), file dở dang bị xóa và phiên bị đóng.
+- Mọi kiểm tra và `fopen` xảy ra **trước** `150`.
+- `need = min(còn thiếu, 4096)`: không bao giờ đọc lấn sang lệnh kế tiếp.
+- Đĩa lỗi thì vẫn đọc cho đủ rồi mới trả `451`, để luồng không lệch. Client mất kết nối giữa chừng thì file dở bị xóa.
 
-##### 4.5.5. Một vòng có file: `RETR`
+##### 4.5.5. Truyền file về: `RETR`
 
-Phía server (`server.c:135–162`):
+Server (`server.c:135–162`):
 
 ```c
 static int handle_retr(session_t *s, const char *name) {
@@ -393,11 +383,7 @@ static int handle_retr(session_t *s, const char *name) {
 }
 ```
 
-1. `fopen` rồi `fstat(fileno(fp))`: lấy kích thước của **chính file đã mở**; file không tồn tại hoặc là thư mục thì trả `550`.
-2. `150 <size>`: client không biết trước kích thước nên server báo nó trong dòng `150`. Kích thước gửi dạng số thập phân, nên không phụ thuộc thứ tự byte của máy.
-3. `fread` → `send_all` từng khối 4 KiB đến hết file, rồi `226`.
-
-Phía client (`do_retr`, `client.c:136–161`) đọc kích thước sau `"150 "` bằng `atoll`, mở `received/<tên>` ở chế độ `"wb"`, rồi nhận đúng chừng đó byte bằng `recv_exact()` (`client.c:86–99`):
+Client không biết trước kích thước, nên server báo nó trong dòng `150`. Kích thước gửi dạng số thập phân, nên không phụ thuộc thứ tự byte của máy. Client (`do_retr`, `client.c:136–161`) nhận đúng chừng đó byte bằng `recv_exact()` (`client.c:86–99`):
 
 ```c
 /* Receive exactly size bytes from the socket into fp (or stdout). */
@@ -416,9 +402,7 @@ static long long recv_exact(FILE *fp, long long size) {
 }
 ```
 
-Đây là bản đối xứng của vòng nhận trong `handle_stor`: không đọc quá kích thước đã báo, và trả về số byte thực nhận để hàm gọi biết kết nối có bị mất giữa chừng hay không. `NLST` cũng dùng hàm này, ghi ra màn hình thay vì vào file.
-
-#### 4.6. Bước 6: Đóng kết nối, `close()`
+#### 4.6. Bước 6: `close()`
 
 Server (`server.c:230–235`):
 
@@ -431,57 +415,55 @@ static void end_session(session_t *s, const char *why) {
 }
 ```
 
-Có hai đường dẫn tới `end_session()`, cả hai từ nhánh đọc socket ở 4.5.2:
+Hai cách kết thúc một phiên:
 
-- **Đường bình thường, `QUIT`**: client gõ `/quit`, gửi `QUIT`; server trả `221` và `process_cmd` báo đóng phiên (dòng 310). Client nhận `221` rồi gọi `close(g_sock)` (`client.c:263`).
-- **Đường EOF** (mũi tên *EOF* trên Hình 4): client đóng socket mà không gửi `QUIT`, chẳng hạn khi bị tắt đột ngột. Kernel phía client gửi FIN, `read_line()` của server nhận `0`, và server gọi `end_session(&s, "EOF")` (dòng 309).
+- **`QUIT`** (bình thường): server trả `221` rồi đóng; client đóng sau khi nhận `221`.
+- **EOF** (mũi tên *EOF* trên Hình 4): client đóng mà không gửi `QUIT`; `read_line()` của server nhận `0`.
 
-Trong `end_session()`, `close(s->fd)` đóng socket của client này; `memset` và `s->fd = -1` xóa trạng thái đăng nhập. Ở vòng sau, `select()` chỉ còn chờ trên `sfd`, tức là server **quay lại `accept()`** cho client tiếp theo (mũi tên từ `close` về `accept` trên Hình 4). Bản thân `sfd` chỉ đóng khi server dừng hẳn.
+`s->fd = -1` xóa trạng thái phiên; vòng sau `select()` chỉ còn chờ `sfd`, tức là server quay lại `accept()`.
 
 #### 4.7. Hạn chế
 
-- **Một luồng**: trong lúc truyền một file, server không phục vụ việc gì khác. Client thứ hai kết nối lúc đó phải chờ hết lượt truyền mới nhận `421`, và chat của người vận hành cũng phải chờ. (Đổi lại, nhờ vậy chat không bao giờ chen vào giữa dữ liệu file.)
-- **Không có timeout nhận**: client báo kích thước rồi ngừng gửi sẽ chặn server; `SO_RCVTIMEO` sẽ sửa được.
-- **Không mã hóa**: log debug che mật khẩu, nhưng trên đường truyền `PASS 123` và nội dung file đều ở dạng rõ, ai nghe lén cũng đọc được. Cần TLS.
-- **Khác**: không có resume khi đứt kết nối; file trùng tên bị ghi đè không cảnh báo; tên file không được chứa dấu cách; danh sách `NLST` giới hạn 8 KB.
+- **Một luồng**: trong lúc truyền file, server không làm gì khác; client thứ hai phải chờ hết lượt truyền mới nhận `421`.
+- **Không có timeout**: client báo kích thước rồi ngừng gửi sẽ chặn server (`SO_RCVTIMEO` sẽ sửa được).
+- **Không mã hóa**: mật khẩu và nội dung file đi dạng rõ; cần TLS.
+- Không resume; file trùng tên bị ghi đè; tên file không có dấu cách; `NLST` tối đa 8 KB.
 
 #### 4.8. Những điểm nổi bật
 
-Phần lớn các điểm dưới đây cũng là cách bài làm tránh các sai lầm thường gặp về mạng trong slide 21–28.
-
-| Điểm nổi bật | Mục | Tránh được sai lầm |
+| Điểm nổi bật | Mục | Tránh sai lầm (slide 21–28) |
 | :--- | :---: | :--- |
-| Luồng byte không bao giờ lệch: đếm byte thay vì tìm ký tự kết thúc, lỗi luôn báo trước `150` | 2, 4.5.4 | |
-| Không mất dữ liệu khi `send` gửi thiếu; client mất giữa chừng thì file dở bị xóa, server không bị `SIGPIPE` giết | 4.1, 4.5.1, 4.5.4 | mạng tin cậy |
-| Không có độ trễ 40 ms ở file nhỏ nhờ `TCP_NODELAY` | 4.3, 5.3 | độ trễ bằng 0 |
-| Gửi byte thô thay vì Base64; bộ nhớ cố định 4 KiB dù file lớn cỡ nào | 2, 4.5.4 | băng thông vô hạn |
-| Kết nối bằng tên máy, không ghi cứng địa chỉ IP | 4.3 | topology không đổi |
-| Số trên dây không phụ thuộc máy: `htons`/`htonl`, kích thước gửi dạng số thập phân | 4.2, 4.5.5 | mạng đồng nhất |
-| Chế độ debug `-d`: thấy toàn bộ giao thức ngay trên terminal | 4.5.2, 5.1 | |
+| Luồng byte không bao giờ lệch: đếm byte, lỗi báo trước `150` | 2, 4.5.4 | |
+| `send` gửi thiếu vẫn đủ; mất kết nối thì xóa file dở; không chết vì `SIGPIPE` | 4.1, 4.5 | mạng tin cậy |
+| Không có độ trễ 40 ms ở file nhỏ (`TCP_NODELAY`) | 5.3 | độ trễ bằng 0 |
+| Byte thô, không Base64; bộ nhớ cố định 4 KiB | 2, 4.5.4 | băng thông vô hạn |
+| Kết nối bằng tên máy | 4.3 | topology không đổi |
+| `htons`/`htonl`; kích thước dạng thập phân | 4.2, 4.5.5 | mạng đồng nhất |
+| Chế độ debug `-d` | 5.1 | |
 
 ---
 
 ### 5. Đánh giá
 
-Server và client chạy trên cùng một máy qua loopback, server ở chế độ debug (`-d`). Hai file thử: `photo.jpg` (ảnh JPEG 4.749 byte) và `big.bin` (1 MiB byte ngẫu nhiên).
+Chạy trên một máy qua loopback, server bật `-d`. File thử: `photo.jpg` (JPEG, 4.749 byte) và `big.bin` (1 MiB ngẫu nhiên).
 
 #### 5.1. Một phiên làm việc
 
-Trong Hình 6, mỗi bước được đóng khung cùng màu ở cả hai bên, đánh số theo thứ tự xảy ra: khung 0–1 là bước 1–4 của Hình 4 (tạo socket, `listen`, `connect`, `accept` rồi `220`), khung 2–9 là phiên làm việc (bước 5), khung 10 là bước 6 (`QUIT`, đường đóng bình thường). Ba điểm đáng chú ý:
+Hình 6 đóng khung từng bước, cùng màu ở hai bên: khung 0–1 là bước 1–4 (kết nối và `220`), khung 2–9 là bước 5, khung 10 là bước 6 (`QUIT`). Đáng chú ý:
 
-- **Khung 4**: `ff d8 ff e0 … 4a 46` (khung vàng) là header JPEG. File đi dạng byte thô, không mã hóa: đúng 4.096 + 653 = 4.749 byte, rồi server mới trả `226`.
-- **Khung 6**: với `RETR`, server báo kích thước ngay trong dòng `150 4749`, trước khi gửi dữ liệu.
-- **Khung 9**: client B kết nối khi A đang làm việc; server `accept()` kết nối đó, trả `421` rồi đóng, còn phiên của A tiếp tục bình thường.
+- **Khung 4**: `ff d8 ff e0 … 4a 46` (khung vàng) là header JPEG, tức file đi dạng byte thô; đủ 4.096 + 653 = 4.749 byte thì server trả `226`.
+- **Khung 6**: `RETR` nhận kích thước trong dòng `150 4749`.
+- **Khung 9**: client B bị trả `421`, phiên của A không bị ảnh hưởng.
 
-Thời gian in bên client chỉ là một lần chạy, khi server đang in log debug ra terminal; số liệu hiệu năng ở mục 5.3.
+Thời gian in trong hình chỉ là một lần chạy, khi server đang in log; số đo hiệu năng ở mục 5.3.
 
-**Hình 6: Server ở chế độ debug (trái) và client A (phải), từng bước được đóng khung**
+**Hình 6: Server bật debug (trái) và client A (phải)**
 
 ![Hình 6: phiên làm việc](screenshots/1-session.png)
 
 #### 5.2. Toàn vẹn dữ liệu
 
-Mỗi file tồn tại ở ba nơi: `samples/` là **file gốc** trên client, `server_files/` là **file đã gửi đi**, server lưu lại sau `STOR`, và `received/` là **file nhận về**, client tải lại sau `RETR`. Cả ba có cùng một MD5 (khung vàng): không byte nào bị mất hay bị đổi sau hai lần truyền.
+File gốc (`samples/`), file server nhận (`server_files/`) và file client tải về (`received/`) có cùng MD5: không byte nào sai lệch sau hai lần truyền.
 
 **Hình 7: MD5 của file gốc, file đã gửi và file nhận về**
 
@@ -489,9 +471,9 @@ Mỗi file tồn tại ở ba nơi: `samples/` là **file gốc** trên client, 
 
 #### 5.3. Hiệu năng: vì sao cần `TCP_NODELAY`
 
-Với cấu hình TCP mặc định (thuật toán Nagle bật), giao thức này chịu một độ trễ khoảng 40 ms ở mỗi file nhỏ. Khối cuối của một file thường nhỏ (với `photo.jpg` là 653 byte sau khối 4.096 byte). Nagle (RFC 896) giữ segment nhỏ lại cho đến khi dữ liệu trước đó được ACK, còn bên nhận trì hoãn ACK (delayed ACK, RFC 1122) vì chưa có gì để gửi kèm cho đến `226`. Hai bên chờ nhau đến khi bộ đếm delayed ACK hết hạn, khoảng 40 ms trên Linux. Bắt gói tin trên loopback xác nhận điều này: khối 653 byte rời client 40 ms sau khối đầu, ngay sau ACK của server. Vì vậy cả client lẫn server đều bật `TCP_NODELAY` (mục 4.3 và 4.4).
+Khi để mặc định (Nagle bật), mỗi file nhỏ chậm thêm khoảng 40 ms. Khối cuối của file thường nhỏ (653 byte với `photo.jpg`); Nagle (RFC 896) giữ nó lại chờ ACK, còn server lại trì hoãn ACK (RFC 1122) vì chưa có gì để gửi kèm. Hai bên chờ nhau đến khi bộ đếm delayed ACK hết hạn. Bắt gói tin xác nhận điều này: khối 653 byte rời client 40 ms sau khối đầu. Vì vậy cả hai phía đều bật `TCP_NODELAY`.
 
-**Cách đo**: client đo thời gian từ khi nhận `150` đến khi nhận `226` bằng `clock_gettime(CLOCK_MONOTONIC)`. Mỗi trường hợp chạy 30 lần, server không bật `-d`. Cột "Nagle bật" dùng cùng mã nguồn nhưng bỏ hai lệnh `setsockopt(TCP_NODELAY)`. Đơn vị ms, median / max:
+Cách đo: client tính thời gian từ `150` đến `226`, 30 lần mỗi trường hợp, server không bật `-d`; cột "Nagle bật" là cùng mã nguồn, bỏ hai lệnh `setsockopt(TCP_NODELAY)`. Đơn vị ms, median / max:
 
 | File | Chiều | Nagle bật | `TCP_NODELAY` |
 | :--- | :--- | ---: | ---: |
@@ -500,21 +482,12 @@ Với cấu hình TCP mặc định (thuật toán Nagle bật), giao thức nà
 | `big.bin` | upload | 1,17 / 44,50 | 2,13 / 3,76 |
 | `big.bin` | download | 0,77 / 42,29 | 1,80 / 3,62 |
 
-File nhỏ nhanh hơn hàng trăm lần. Với file 1 MiB, median chậm hơn khoảng 1 ms vì mỗi khối 4 KiB thành một segment riêng, nhưng trường hợp xấu nhất giảm từ 44 ms xuống dưới 4 ms. Đây là số đo trên loopback, không có độ trễ mạng thật, nên chỉ dùng để so sánh hai cấu hình; trên mạng LAN thời gian tuyệt đối sẽ lớn hơn.
+File nhỏ nhanh hơn hàng trăm lần. File 1 MiB chậm hơn khoảng 1 ms ở median nhưng không còn trường hợp 44 ms. Số đo trên loopback chỉ dùng để so sánh hai cấu hình, không phản ánh mạng thật.
 
 ---
 
 ### 6. Tác giả và mã nguồn
 
-Bài làm cá nhân: *(họ tên, mã sinh viên)* thực hiện toàn bộ, từ thiết kế giao thức, viết server và client, đến kiểm thử, đo đạc và viết báo cáo.
+Tác giả: **nmhuei** (bài cá nhân).
 
-Mã nguồn đầy đủ (server, client, Makefile, hình vẽ): <https://github.com/nmhuei/distributed-systems/tree/main/practice>
-
-### Build và chạy
-
-```bash
-make                          # build ./server và ./client
-./server [-d] [port]          # mặc định 2121; -d: in mọi dòng giao thức; gõ một dòng để chat với client
-./client [host] [port]        # mặc định localhost 2121
-  /user admin   /pass 123   /stor samples/photo.jpg   /list   /retr photo.jpg   /quit
-```
+GitHub: <https://github.com/nmhuei/distributed-systems/tree/main/practice>
