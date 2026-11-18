@@ -1,0 +1,21 @@
+# Build outputs
+practice/server
+practice/client
+
+# Created at run time
+practice/server_files/
+practice/received/
+
+# Local notes and test tooling
+practice/.obsidian/
+practice/practice_1.c
+practice/practice1/evidence/
+practice/practice1/screenshots/*-raw.png
+
+# LaTeX report: not finalised yet
+practice/practice1/01.tcp.file.transfer.*
+practice/practice1/build.sh
+practice/practice1/figures/*.pdf
+*.aux
+*.log
+*.out

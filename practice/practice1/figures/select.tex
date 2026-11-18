@@ -1,0 +1,35 @@
+\documentclass[tikz,border=0pt]{standalone}
+\input{figstyle}
+\begin{document}
+\begin{tikzpicture}[src/.style={fn, font=\sffamily\bfseries\footnotesize, minimum width=3.0cm,
+                                 minimum height=0.95cm, align=center},
+                    act/.style={draw=boxline, line width=0.6pt, fill=white, align=left,
+                                font=\sffamily\footnotesize, text=ink, minimum width=5.6cm,
+                                minimum height=0.95cm, inner sep=4pt}]
+  \node[src] (lfd) at (-0.9,0)    {listening socket\\[-1pt]\ttfamily sfd :2121};
+  \node[src] (cfd) at (-0.9,-1.7) {client socket\\[-1pt]\ttfamily cfd};
+  \node[src] (in)  at (-0.9,-3.4) {terminal\\[-1pt]\ttfamily stdin};
+
+  \node[fn, minimum width=1.9cm, minimum height=4.35cm, font=\ttfamily\bfseries]
+       (sel) at (4.1,-1.7) {select()};
+
+  \foreach \s/\y in {lfd/0, cfd/-1.7, in/-3.4}
+    \draw[arr] (\s.east) -- (3.15,\y) node[midway, above, note] {readable};
+
+  \node[act, anchor=west] (a1) at (6.2,0)
+     {\textbf{cfd = -1}: accept(), reply \texttt{220}\\
+      \textcolor{reject}{\textbf{cfd $\geq$ 0}: accept(), reply \texttt{421}, close()}};
+  \node[act, anchor=west] (a2) at (6.2,-1.7)
+     {read\_line() $\rightarrow$ process\_cmd()\\EOF or QUIT: close(), cfd = -1};
+  \node[act, anchor=west] (a3) at (6.2,-3.4)
+     {operator line $\rightarrow$ \texttt{MSG <text>} to the client};
+  \foreach \a/\y in {a1/0, a2/-1.7, a3/-3.4}
+    \draw[arr] (5.05,\y) -- (\a.west);
+
+  \node[draw=boxline, dashed, line width=0.6pt, rounded corners=6pt, fit=(sel)(a1)(a2)(a3),
+        inner sep=7pt] (proc) {};
+  \node[lbl, anchor=south west, font=\sffamily\bfseries\footnotesize] at (proc.north west)
+        {server process (one thread)};
+  \node[note, anchor=north] at ([yshift=-2pt]proc.south -| sel) {select() blocks in the kernel: no busy waiting};
+\end{tikzpicture}
+\end{document}

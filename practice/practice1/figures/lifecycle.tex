@@ -1,0 +1,58 @@
+\documentclass[tikz,border=0pt]{standalone}
+\input{figstyle}
+\begin{document}
+\begin{tikzpicture}
+  \def\cx{0} \def\sx{4.9}
+  \node[lbl] at (\cx,0.95) {Client};
+  \node[lbl] at (\sx,0.95) {Server};
+
+  % Client column
+  \node[fn] (cs) at (\cx,0)     {socket};
+  \node[fn] (cc) at (\cx,-3.45) {connect};
+  \node[fn] (cw) at (\cx,-4.6)  {write};
+  \node[fn] (cr) at (\cx,-5.75) {read};
+  \node[fn] (cx) at (\cx,-6.9)  {close};
+
+  % Server column
+  \node[fn] (ss) at (\sx,0)     {socket};
+  \node[fn] (sb) at (\sx,-1.15) {bind};
+  \node[fn] (sl) at (\sx,-2.3)  {listen};
+  \node[fn] (sa) at (\sx,-3.45) {accept};
+  \node[fn] (sr) at (\sx,-4.6)  {read};
+  \node[fn] (sw) at (\sx,-5.75) {write};
+  \node[fn] (se) at (\sx,-6.9)  {read};
+  \node[fn] (sx) at (\sx,-8.05) {close};
+
+  % Session area
+  \begin{scope}[on background layer]
+    \draw[boxline, fill=session, line width=0.6pt] (-2.1,-4.12) rectangle (7.0,-6.23);
+  \end{scope}
+  \node[lbl, anchor=east, align=left] at (-2.3,-5.17) {Client /\\Server\\Session};
+
+  % Vertical flow
+  \foreach \a/\b in {cs/cc, cc/cw, cw/cr, cr/cx, ss/sb, sb/sl, sl/sa, sa/sr, sr/sw, sw/se, se/sx}
+    \draw[arr] (\a) -- (\b);
+
+  % Connection request and EOF
+  \draw[darr] (cc.east) -- (sa.west)
+    node[midway, above=1pt, lbl, align=center] {Connection\\request};
+  \draw[darr] (cx.east) -- (se.west) node[midway, above=1pt, lbl] {EOF};
+
+  % Session exchanges and loops
+  \draw[arr] (cw.east) -- (sr.west);
+  \draw[arr] (sw.west) -- (cr.east);
+  \draw[arr] (cr.west) -- ++(-0.45,0) |- (cw.west);
+  \draw[arr] (sw.east) -- ++(0.45,0) |- (sr.east);
+
+  % Server returns to accept for the next client
+  \draw[arr] (sx.east) -- (7.45,-8.05) |- (sa.east);
+
+  % Braces
+  \draw[decorate, decoration={brace, amplitude=7pt}, boxline, line width=0.6pt]
+    (-1.55,-3.76) -- (-1.55,0.31)
+    node[midway, left=9pt, font=\ttfamily\bfseries, text=ink] {open\_clientfd};
+  \draw[decorate, decoration={brace, amplitude=7pt}, boxline, line width=0.6pt]
+    (6.45,0.31) -- (6.45,-2.61)
+    node[midway, right=9pt, font=\ttfamily\bfseries, text=ink] {open\_listenfd};
+\end{tikzpicture}
+\end{document}

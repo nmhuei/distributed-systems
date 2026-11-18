@@ -1,0 +1,46 @@
+\documentclass[tikz,border=0pt]{standalone}
+\input{figstyle}
+\begin{document}
+\begin{tikzpicture}
+  % #1 x-offset, #2 title
+  \newcommand{\lanes}[2]{
+    \node[fn, minimum width=2.1cm] at (#1,0) {Client};
+    \node[fn, minimum width=2.1cm] at (#1+5.2,0) {Server};
+    \draw[muted, line width=0.5pt] (#1,-0.31) -- (#1,-5.0);
+    \draw[muted, line width=0.5pt] (#1+5.2,-0.31) -- (#1+5.2,-5.0);
+    \node[lbl] at (#1+2.6,-5.45) {#2};
+  }
+  \newcommand{\msgCS}[3]{\draw[arr] (#1,#2) -- (#1+5.2,#2) node[midway, above=0pt, msg] {#3};}
+  \newcommand{\msgSC}[3]{\draw[arr] (#1+5.2,#2) -- (#1,#2) node[midway, above=0pt, msg] {#3};}
+  \newcommand{\dataCS}[3]{\draw[arr, draw=dataline, line width=1.3pt] (#1,#2) -- (#1+5.2,#2)
+      node[midway, above=0pt, msg, text=dataline] {#3};}
+  \newcommand{\dataSC}[3]{\draw[arr, draw=dataline, line width=1.3pt] (#1+5.2,#2) -- (#1,#2)
+      node[midway, above=0pt, msg, text=dataline] {#3};}
+
+  % (a) STOR
+  \def\x{0}
+  \lanes{\x}{(a) STOR: upload}
+  \fill[databand] (\x,-2.08) rectangle (\x+5.2,-3.55);
+  \msgCS{\x}{-1.0}{STOR photo.jpg 4749\textbackslash n}
+  \msgSC{\x}{-1.7}{150 Ready\textbackslash n}
+  \dataCS{\x}{-2.55}{4096 bytes (raw)}
+  \dataCS{\x}{-3.25}{653 bytes (raw)}
+  \msgSC{\x}{-4.2}{226 Transfer complete\textbackslash n}
+  \draw[databar] (\x+5.2-0.09,-1.7) rectangle (\x+5.2+0.09,-3.55);
+  \node[note, rotate=90] at (\x+5.6,-2.62) {READ\_DATA};
+  \node[note] at (\x+2.6,-4.7) {server counts 4096 + 653 = 4749, then replies 226};
+
+  % (b) RETR
+  \def\x{8.7}
+  \lanes{\x}{(b) RETR: download}
+  \fill[databand] (\x,-2.08) rectangle (\x+5.2,-3.55);
+  \msgCS{\x}{-1.0}{RETR photo.jpg\textbackslash n}
+  \msgSC{\x}{-1.7}{150 4749\textbackslash n}
+  \dataSC{\x}{-2.55}{4096 bytes (raw)}
+  \dataSC{\x}{-3.25}{653 bytes (raw)}
+  \msgSC{\x}{-4.2}{226 Transfer complete\textbackslash n}
+  \draw[databar] (\x-0.09,-1.7) rectangle (\x+0.09,-3.55);
+  \node[note, rotate=90] at (\x-0.4,-2.62) {READ\_DATA};
+  \node[note] at (\x+2.6,-4.7) {client reads exactly the size given in the 150 line};
+\end{tikzpicture}
+\end{document}

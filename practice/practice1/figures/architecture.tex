@@ -1,0 +1,44 @@
+\documentclass[tikz,border=0pt]{standalone}
+\input{figstyle}
+\begin{document}
+\begin{tikzpicture}[
+    part/.style={fn, font=\sffamily\bfseries\footnotesize, minimum width=3.6cm,
+                 minimum height=0.85cm, align=center},
+    dir/.style={draw=boxline, fill=white, line width=0.6pt, font=\ttfamily\bfseries\footnotesize,
+                text=ink, minimum width=1.9cm, minimum height=0.7cm},
+    proc/.style={draw=boxline, dashed, line width=0.6pt, rounded corners=6pt, inner sep=8pt}]
+
+  % Client process
+  \node[part] (cterm) at (0,0)    {user terminal\\[-1pt]{\mdseries /stor, /retr, chat}};
+  \node[part] (csock) at (0,-1.6) {select(): keyboard + socket};
+  \node[dir]  (samp)  at (-1.05,-3.1) {samples/};
+  \node[dir]  (recv)  at (1.05,-3.1)  {received/};
+  \node[proc, fit=(cterm)(csock)(samp)(recv),
+        label={[lbl, font=\sffamily\bfseries\footnotesize]north:client process (./client)}] (cp) {};
+
+  % Server process
+  \node[part] (sterm) at (8.4,0)    {operator terminal\\[-1pt]{\mdseries chat, -d protocol log}};
+  \node[part] (ssock) at (8.4,-1.6) {select(): listen socket,\\[-1pt]client socket, keyboard};
+  \node[dir, minimum width=2.6cm] (sfiles) at (8.4,-3.1) {server\_files/};
+  \node[proc, fit=(sterm)(ssock)(sfiles),
+        label={[lbl, font=\sffamily\bfseries\footnotesize]north:server process (./server)}] (sp) {};
+
+  % Inside each process
+  \draw[arr] (cterm) -- (csock);
+  \draw[arr] (sterm) -- (ssock);
+  \draw[arr] (samp.north) -- (samp.north |- csock.south);
+  \draw[arr] (recv.north |- csock.south) -- (recv.north);
+  \draw[arr] (ssock) -- (sfiles);
+  \draw[arr] (sfiles.north east) ++(-0.3,0) -- ++(0,0.53);
+
+  % The single TCP connection
+  \draw[{Latex[length=2.6mm]}-{Latex[length=2.6mm]}, line width=1.6pt, draw=boxline]
+     (csock.east) -- (ssock.west)
+     node[midway, above, font=\sffamily\bfseries\footnotesize, text=ink] {one TCP connection, port 2121}
+     node[midway, below, note, align=center] {command lines, replies, chat\\and raw file bytes};
+
+  % File journey
+  \draw[arr, dataline, dashed, line width=0.9pt] (samp.south) -- ++(0,-0.7) -| node[pos=0.25, below, note, text=dataline] {STOR: upload} (sfiles.south);
+  \draw[arr, dataline, dashed, line width=0.9pt] ($(sfiles.south)+(0.6,0)$) -- ++(0,-1.25) -| node[pos=0.25, below, note, text=dataline] {RETR: download} (recv.south);
+\end{tikzpicture}
+\end{document}

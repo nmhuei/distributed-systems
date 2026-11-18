@@ -1,0 +1,27 @@
+\documentclass[tikz,border=0pt]{standalone}
+\input{figstyle}
+\begin{document}
+\begin{tikzpicture}
+  \node[state] (cmd)  at (0,0)   {\ttfamily\bfseries READ\_CMD\\[1pt]\sffamily\footnotesize read\_line(): one byte at a time, stop at \textbackslash n};
+  \node[state, fill=databand, draw=dataline] (data) at (7.6,0)
+        {\ttfamily\bfseries READ\_DATA\\[1pt]\sffamily\footnotesize recv() into file until count = size};
+  \node[state, fill=white, minimum width=2.6cm] (closed) at (3.8,-3.1)
+        {\ttfamily\bfseries CLOSED\\[1pt]\sffamily\footnotesize close(fd), cfd = -1};
+
+  \node[lbl, font=\sffamily\footnotesize\bfseries] (start) at (-3.9,0) {accept()};
+  \draw[arr] (start) -- node[above, msg]{220} (cmd);
+
+  \draw[arr] (cmd.north east) to[bend left=22]
+     node[above, msg, align=center] {STOR name size\textbackslash n\\{\sffamily\mdseries reply 150}} (data.north west);
+  \draw[arr] (data.south west) to[bend left=22]
+     node[below, msg, align=center] {count = size\\{\sffamily\mdseries reply 226 (451 if the disk failed)}} (cmd.south east);
+
+  \draw[arr] ($(cmd.north)+(-1.1,0)$) .. controls +(-0.2,1.15) and +(0.2,1.15) .. ($(cmd.north)+(-0.2,0)$);
+  \node[msg, align=center, anchor=south] at ($(cmd.north)+(-0.65,0.95)$)
+     {USER, PASS, RETR, NLST, MSG\\{\sffamily\mdseries one reply each; a refused STOR gets}\\{\sffamily\mdseries 530 / 553 / 550 and no 150, so no data follows}};
+
+  \draw[arr] (cmd.south) -- ++(0,-1.0) |- node[pos=0.25, left, msg, align=right]{QUIT / 221\\EOF} (closed.west);
+  \draw[arr, draw=reject] (data.south) -- ++(0,-1.0) |- node[pos=0.25, right, msg, text=reject, align=left]
+     {recv() = 0 before size\\{\sffamily\mdseries partial file deleted}} (closed.east);
+\end{tikzpicture}
+\end{document}
