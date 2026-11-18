@@ -1,0 +1,743 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage{mathptmx}            % Times New Roman for text and math
+\usepackage{courier}             % Courier for code
+\usepackage[margin=2.3cm]{geometry}
+\usepackage{microtype}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{caption}
+\usepackage{enumitem}
+\usepackage{float}
+\usepackage{subcaption}
+\usepackage{needspace}
+\usepackage{etoolbox}
+\usepackage{fancyhdr}
+\usepackage{titlesec}
+\usepackage[hidelinks]{hyperref}
+
+% Page header and footer
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small Practical Work 1: TCP File Transfer}
+\fancyhead[R]{\small nmhuei}
+\fancyfoot[C]{\small \thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+\setlength{\headheight}{14pt}
+
+% Section titles: bold, with a rule under top-level sections
+\titleformat{\section}{\Large\bfseries}{\thesection}{0.8em}{}[\vspace{2pt}\titlerule]
+\titleformat{\subsection}{\large\bfseries}{\thesubsection}{0.8em}{}
+\titleformat{\subsubsection}{\normalsize\bfseries}{\thesubsubsection}{0.8em}{}
+\titlespacing*{\section}{0pt}{18pt}{12pt}
+
+\lstset{
+  language=C, basicstyle=\ttfamily\fontsize{7}{8.6}\selectfont, columns=fullflexible, keepspaces=true,
+  keywordstyle=\bfseries, commentstyle=\itshape, stringstyle=\ttfamily,
+  numbers=left, numberstyle=\tiny, numbersep=5pt, xleftmargin=2em,
+  frame=single, framerule=0.4pt, rulecolor=\color{black!40},
+  framexleftmargin=1.6em, showstringspaces=false, breaklines=true,
+  captionpos=b, aboveskip=8pt, belowskip=10pt,
+  morekeywords={size_t,ssize_t,FILE,fd_set,session_t,socklen_t}
+}
+\captionsetup{font=small, labelfont=bf}
+% Never start a listing with only a few lines left on the page
+\BeforeBeginEnvironment{lstlisting}{\Needspace{12\baselineskip}}
+% Keep subsection titles together with what follows
+\pretocmd{\subsection}{\Needspace{16\baselineskip}}{}{}
+\pretocmd{\subsubsection}{\Needspace{14\baselineskip}}{}{}
+\setlist{itemsep=2pt, topsep=4pt}
+\setcounter{tocdepth}{3}
+\setcounter{secnumdepth}{3}
+\emergencystretch=2em
+\newcommand{\code}[1]{\texttt{#1}}
+\renewcommand{\lstlistingname}{Snippet}
+
+\begin{document}
+
+\begin{titlepage}
+  \centering
+  {\large University of Science and Technology of Hanoi (USTH)}\\[4pt]
+  {\large ICT Department}\\[3cm]
+  {\large Distributed Systems}\\[0.6cm]
+  \rule{\linewidth}{0.8pt}\\[0.5cm]
+  {\Huge\bfseries Practical Work 1}\\[0.4cm]
+  {\LARGE TCP File Transfer}\\[0.4cm]
+  \rule{\linewidth}{0.8pt}\\[3cm]
+  {\large Author: \textbf{nmhuei}}\\[0.4cm]
+  {\normalsize Source code: \url{https://github.com/nmhuei/distributed-systems/tree/main/practice}}
+  \vfill
+  {\large \today}
+\end{titlepage}
+
+\tableofcontents
+\listoffigures
+\listoftables
+
+\clearpage
+\section{Overview}
+
+The goal is a 1--1 file transfer over TCP in the command line, built on the existing chat
+system. The chat model is kept, and the following is added:
+
+\begin{itemize}
+  \item commands and reply codes from FTP (RFC~959~\cite{rfc959}): \code{USER}, \code{PASS},
+        \code{STOR}, \code{RETR}, \code{NLST}, \code{QUIT}; chat lines carry the prefix \code{MSG};
+  \item a framing rule so that file bytes share the connection with commands
+        (Section~\ref{sec:protocol});
+  \item strict 1--1: a second client receives \code{421};
+  \item a debug mode, \code{./server -d}, which prints every protocol line.
+\end{itemize}
+
+\noindent Both programs are written in C with the POSIX socket API.
+
+\section{Protocol design}
+\label{sec:protocol}
+
+FTP uses two connections; here there is only one, so commands and data must be
+\emph{multiplexed}. TCP is a byte stream without message boundaries, so two rules are needed:
+
+\begin{enumerate}
+  \item \textbf{A command is one text line ending with \code{\textbackslash n}}, e.g.\
+        \code{STOR photo.jpg 4749\textbackslash n}. Replies start with a 3-digit code.
+  \item \textbf{A file is exactly \textit{size} raw bytes, and the size is sent first}: in the
+        \code{STOR} command, or in the \code{150} reply to \code{RETR}. The receiver counts
+        bytes; it never looks for a terminator.
+\end{enumerate}
+
+\noindent A delimiter cannot work, because a binary file contains every byte value, including
+\code{0x0a}. Base64 would make the data 33\,\% larger. Sending the length costs a few bytes.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{figures/protocol.pdf}
+  \caption{Exchanges for a 4\,749-byte file (green: raw file bytes).}
+  \label{fig:protocol}
+\end{figure}
+
+\begin{table}[H]
+  \centering\small
+  \begin{tabularx}{\linewidth}{@{}l l X@{}}
+    \toprule
+    \textbf{Client sends} & \textbf{Server replies} & \textbf{Notes} \\
+    \midrule
+    \textit{(connect)}            & \code{220} / \code{421}            & \code{421}: another client is connected \\
+    \code{USER} \textit{name}     & \code{331}                         & \\
+    \code{PASS} \textit{password} & \code{230} / \code{530} / \code{503} & \code{503}: no \code{USER} before \\
+    \code{STOR} \textit{name size}& \code{150}, data, \code{226}       & before \code{150}: \code{530}, \code{553}, \code{550}; disk error: \code{451} \\
+    \code{RETR} \textit{name}     & \code{150} \textit{size}, data, \code{226} & \code{530}, \code{553}, \code{550} \\
+    \code{NLST}                   & \code{150} \textit{size}, list, \code{226} & \\
+    \code{MSG} \textit{text}      & \textit{(none)}                    & chat, both directions \\
+    \code{QUIT}                   & \code{221}                         & \\
+    \textit{(unknown / missing argument)} & \code{500} / \code{501}    & \\
+    \bottomrule
+  \end{tabularx}
+  \caption{Messages.}
+  \label{tab:messages}
+\end{table}
+
+\noindent Three decisions keep the byte stream in step:
+
+\begin{itemize}
+  \item \textbf{Errors are reported before \code{150}.} If \code{150} came first and an error
+        followed, the client would already be sending file bytes, and the server would read
+        them as commands.
+  \item \textbf{Chat lines are prefixed with \code{MSG}}, so they are never taken for a reply.
+        The server runs a single thread, so chat never falls inside file data.
+  \item \textbf{A login is required} for file commands (\code{530}); \textbf{file names may
+        not contain \code{/}} (\code{553}), so \code{../server.c} cannot leave the server
+        directory.
+\end{itemize}
+
+\noindent The receiver is therefore always in one of two states: reading a line or counting
+bytes (Figure~\ref{fig:states}).
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.92\linewidth]{figures/states.pdf}
+  \caption{State machine of one connection.}
+  \label{fig:states}
+\end{figure}
+
+\clearpage
+\section{System organization}
+
+Two processes, one TCP connection (Figure~\ref{fig:architecture}). A file goes
+\code{samples/} $\to$ \code{server\_files/} (after \code{STOR}) $\to$ \code{received/}
+(after \code{RETR}). Each side runs one thread around \code{select()}; files are read and
+written in 4\,KiB blocks, so memory use does not grow with file size.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.95\linewidth]{figures/architecture.pdf}
+  \caption{System architecture.}
+  \label{fig:architecture}
+\end{figure}
+
+\noindent The programs follow the socket life cycle from the course slides
+(Figure~\ref{fig:lifecycle}, after Bryant and O'Hallaron~\cite{csapp});
+Section~\ref{sec:impl} walks through it box by box.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.78\linewidth]{figures/lifecycle.pdf}
+  \caption{Client--server socket life cycle.}
+  \label{fig:lifecycle}
+\end{figure}
+
+\noindent The server waits on three descriptors (Figure~\ref{fig:select}): the listening
+socket, the client socket (\code{cfd} in the figure, \code{s.fd} in the code) and the keyboard
+(chat). The listening socket is always watched, even when a client is connected; this is what
+allows a second client to be refused (Section~\ref{sec:accept}).
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.86\linewidth]{figures/select.pdf}
+  \caption{Server event loop.}
+  \label{fig:select}
+\end{figure}
+
+\clearpage
+\section{Implementation: following the socket life cycle}
+\label{sec:impl}
+
+\begin{table}[H]
+  \centering\small
+  \begin{tabular}{@{}c l l c@{}}
+    \toprule
+    \textbf{Step} & \textbf{Client} & \textbf{Server} & \textbf{Section} \\
+    \midrule
+    1 & \code{socket}                         & \code{socket}                              & \ref{sec:socket} \\
+    2 &                                       & \code{bind}, \code{listen}                 & \ref{sec:bind} \\
+    3 & \code{connect}                        & (the kernel completes the handshake)       & \ref{sec:connect} \\
+    4 & reads \code{220} / \code{421}         & \code{accept}                              & \ref{sec:accept} \\
+    5 & \code{write} $\leftrightarrow$ \code{read} & \code{read} $\leftrightarrow$ \code{write} & \ref{sec:session} \\
+    6 & \code{close}                          & \code{close}, back to \code{accept}        & \ref{sec:close} \\
+    \bottomrule
+  \end{tabular}
+  \caption{Steps of Figure~\ref{fig:lifecycle}.}
+\end{table}
+
+\subsection{Step 1: \texttt{socket()} on both sides}
+\label{sec:socket}
+
+\begin{lstlisting}[firstnumber=241, caption={Server (\code{server.c}).}]
+    signal(SIGPIPE, SIG_IGN);
+    mkdir(SERVER_DIR, 0755);
+
+    int sfd = socket(AF_INET, SOCK_STREAM, 0);
+    if (sfd < 0) { perror("socket"); return 1; }
+    int opt = 1;
+    setsockopt(sfd, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof opt);
+\end{lstlisting}
+
+\begin{lstlisting}[firstnumber=213, caption={Client (\code{client.c}).}]
+    g_sock = socket(AF_INET, SOCK_STREAM, 0);
+    if (g_sock < 0) { perror("socket"); return 1; }
+\end{lstlisting}
+
+\begin{itemize}
+  \item \code{socket(AF\_INET, SOCK\_STREAM, 0)} creates a TCP/IPv4 socket and returns a file
+        descriptor. The socket has no address yet and is not connected.
+  \item \code{SO\_REUSEADDR} lets the server restart at once, without waiting for the port to
+        leave \code{TIME\_WAIT}.
+  \item \code{SIGPIPE} is ignored: if the peer closes while data is being sent,
+        \code{send()} returns an error instead of killing the process.
+\end{itemize}
+
+\subsection{Step 2: server \texttt{bind()} and \texttt{listen()}}
+\label{sec:bind}
+
+\begin{lstlisting}[firstnumber=249, caption={Server (\code{server.c}).}]
+    struct sockaddr_in addr;
+    memset(&addr, 0, sizeof addr);
+    addr.sin_family      = AF_INET;
+    addr.sin_port        = htons((unsigned short)port);
+    addr.sin_addr.s_addr = htonl(INADDR_ANY);
+    if (bind(sfd, (struct sockaddr *)&addr, sizeof addr) < 0) { perror("bind"); return 1; }
+    if (listen(sfd, 5) < 0) { perror("listen"); return 1; }
+    printf("[Server] Listening on port %d\n", port);
+\end{lstlisting}
+
+\begin{itemize}
+  \item \code{htons}/\code{htonl} convert to network byte order (big-endian). Without them, on
+        an x86 machine port 2121 (\code{0x0849}) would be read as 18696 (\code{0x4908}).
+  \item \code{bind} attaches the socket to port 2121 on every interface (\code{INADDR\_ANY}).
+  \item \code{listen(sfd, 5)}: from now on the kernel completes TCP handshakes by itself and
+        keeps up to 5 connections waiting for \code{accept()}.
+\end{itemize}
+
+\noindent Steps 1 and 2 form the \code{open\_listenfd} block of Figure~\ref{fig:lifecycle}.
+
+\subsection{Step 3: client \texttt{connect()}}
+\label{sec:connect}
+
+\begin{lstlisting}[firstnumber=210, caption={Client (\code{client.c}).}]
+    struct hostent *he = gethostbyname(host);
+    if (!he) { fprintf(stderr, "Unknown host: %s\n", host); return 1; }
+
+    g_sock = socket(AF_INET, SOCK_STREAM, 0);
+    if (g_sock < 0) { perror("socket"); return 1; }
+
+    struct sockaddr_in addr;
+    memset(&addr, 0, sizeof addr);
+    addr.sin_family = AF_INET;
+    addr.sin_port   = htons((unsigned short)port);
+    memcpy(&addr.sin_addr, he->h_addr_list[0], (size_t)he->h_length);
+
+    /* Disable Nagle: the last small chunk of a file must not wait for a delayed ACK. */
+    int one = 1;
+    setsockopt(g_sock, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);
+
+    if (connect(g_sock, (struct sockaddr *)&addr, sizeof addr) != 0) {
+        perror("connect");
+        return 1;
+    }
+\end{lstlisting}
+
+\begin{itemize}
+  \item \code{gethostbyname} connects by host name; no IP address is hard-coded.
+  \item \code{TCP\_NODELAY} disables Nagle's algorithm (see Section~\ref{sec:nagle}).
+  \item \code{connect} performs the 3-way handshake (the \emph{connection request} arrow). The
+        server does \emph{not} need to have called \code{accept()}: its kernel completes the
+        handshake and keeps the connection in the \code{listen} queue until it is taken.
+\end{itemize}
+
+\noindent Steps 1 and 3 form the \code{open\_clientfd} block.
+
+\subsection{Step 4: server \texttt{accept()}}
+\label{sec:accept}
+
+\code{accept()} blocks; while blocked, the server could read neither commands nor the
+keyboard. So the server waits with \code{select()} and calls \code{accept()} only when a
+connection is known to be waiting.
+
+\begin{lstlisting}[firstnumber=264, caption={Server main loop (\code{server.c}).}]
+    for (;;) {
+        fd_set rfds;
+        FD_ZERO(&rfds);
+        FD_SET(sfd, &rfds);                       /* always watch for new clients */
+        int maxfd = sfd;
+        if (s.fd >= 0)  { FD_SET(s.fd, &rfds); if (s.fd > maxfd) maxfd = s.fd; }
+        if (stdin_open) FD_SET(STDIN_FILENO, &rfds);
+
+        if (select(maxfd + 1, &rfds, NULL, NULL, NULL) < 0) {
+            if (errno == EINTR) continue;
+            perror("select");
+            break;
+        }
+
+        if (FD_ISSET(sfd, &rfds)) {
+            struct sockaddr_in ca;
+            socklen_t cl = sizeof ca;
+            int nfd = accept(sfd, (struct sockaddr *)&ca, &cl);
+            if (nfd >= 0 && s.fd >= 0) {          /* strict 1-1 */
+                printf("[Server] Reject %s:%d (busy)\n",
+                       inet_ntoa(ca.sin_addr), ntohs(ca.sin_port));
+                reply(nfd, "421 Service not available\n");
+                close(nfd);
+            } else if (nfd >= 0) {
+                int one = 1;               /* no Nagle delay on replies / RETR tail */
+                setsockopt(nfd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);
+                s.fd = nfd;
+                printf("[Server] Accept %s:%d\n", inet_ntoa(ca.sin_addr), ntohs(ca.sin_port));
+                reply(s.fd, "220 Service ready\n");
+            }
+        }
+\end{lstlisting}
+
+\begin{itemize}
+  \item The descriptor set is rebuilt on every iteration, because \code{select()} overwrites
+        it; \code{sfd} is always in it (line 267).
+  \item \code{accept()} returns a \emph{new} socket for that client; \code{sfd} keeps
+        listening.
+  \item If a client is already connected, the server sends \code{421} and closes
+        (lines 282--286). It must \code{accept} before refusing: otherwise the kernel still
+        completes the handshake and the second client waits forever.
+\end{itemize}
+
+\noindent The client reads the first line (\code{client.c}:232--236): \code{220} starts the
+session, \code{421} makes it exit.
+
+\subsection{Step 5: the \texttt{write} $\leftrightarrow$ \texttt{read} session}
+\label{sec:session}
+
+The yellow area of Figure~\ref{fig:lifecycle}: the client sends a command, the server reads
+it and replies, the client reads the reply.
+
+\subsubsection{Sending: \texttt{send\_all()}}
+
+The client turns what the user types into protocol lines (\code{handle\_input},
+\code{client.c}:178--202): \code{/stor} becomes \code{STOR}, plain text becomes \code{MSG},
+and so on. Every send on both sides goes through \code{send\_all()}:
+
+\begin{lstlisting}[firstnumber=35, caption={\code{send\_all()} (\code{server.c}).}]
+/* send() may write fewer bytes than asked: loop until everything is out. */
+static int send_all(int fd, const void *buf, size_t len) {
+    const char *p = buf;
+    while (len > 0) {
+        ssize_t n = send(fd, p, len, MSG_NOSIGNAL);
+        if (n < 0) {
+            if (errno == EINTR) continue;
+            return -1;
+        }
+        p += n;
+        len -= (size_t)n;
+    }
+    return 0;
+}
+\end{lstlisting}
+
+\noindent \code{send()} may send fewer bytes than requested, so it must loop until everything
+is out.
+
+\subsubsection{Server reads and replies}
+
+When the client socket has data:
+
+\begin{lstlisting}[firstnumber=307, caption={Server (\code{server.c}).}]
+        if (s.fd >= 0 && FD_ISSET(s.fd, &rfds)) {
+            int n = read_line(s.fd, line, sizeof line);
+            if (n <= 0)                          end_session(&s, "EOF");
+            else if (process_cmd(&s, line) < 0) end_session(&s, "QUIT or transfer error");
+        }
+\end{lstlisting}
+
+\begin{lstlisting}[firstnumber=68, caption={\code{read\_line()} (\code{server.c}).}]
+/* Read one '\n'-terminated line, one byte at a time, so that no byte
+ * after '\n' (e.g. the first byte of a file) is consumed.
+ * Returns length, 0 on EOF, -1 on error. */
+static int read_line(int fd, char *buf, int maxlen) {
+    int i = 0;
+    char c;
+    while (i < maxlen - 1) {
+        ssize_t n = read(fd, &c, 1);
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) return (int)n;
+        buf[i++] = c;
+        if (c == '\n') break;
+    }
+    buf[i] = '\0';
+    return i;
+}
+\end{lstlisting}
+
+\noindent \textbf{Why one byte at a time:} reading a large block could also take the first
+bytes of the file that follows \code{STOR photo.jpg 4749\textbackslash n}. Commands are short,
+so the cost is small; file data is still read in 4\,KiB blocks.
+
+\code{process\_cmd()} (\code{server.c}:189--228) splits the verb, checks the login, and calls
+\code{handle\_stor} or \code{handle\_retr}; \code{QUIT} replies \code{221} and ends the session.
+Every reply goes through \code{reply()}. With \code{-d}, the server prints every line received
+and sent (\code{[C->S]}, \code{[S->C]}) and the first bytes of the first and last data block.
+
+\subsubsection{Client reads the reply}
+
+\begin{lstlisting}[firstnumber=71, caption={\code{wait\_reply()} (\code{client.c}).}]
+/* Wait for a numbered reply. Chat lines ("MSG ...") that arrive first are
+ * printed and skipped. Returns the 3-digit code; exits if the server is gone. */
+static int wait_reply(char *buf, int maxlen) {
+    for (;;) {
+        if (read_line(g_sock, buf, maxlen) <= 0) {
+            printf("[!] Connection closed by server\n");
+            exit(1);
+        }
+        strip(buf);
+        if (strncmp(buf, "MSG ", 4) == 0) { printf("[Server] %s\n", buf + 4); continue; }
+        printf("<< %s\n", buf);
+        return atoi(buf);
+    }
+}
+\end{lstlisting}
+
+\noindent A \code{MSG} line arriving in between is printed and skipped; the function returns
+the first reply code.
+
+\subsubsection{Upload: \texttt{STOR}}
+\label{sec:stor}
+
+The client (\code{do\_stor}, \code{client.c}:101--134) opens the file with \code{"rb"}, sends
+\code{STOR name size}, waits for \code{150}, then sends 4\,KiB blocks. The server side:
+
+\begin{lstlisting}[firstnumber=96, caption={\code{handle\_stor()} (\code{server.c}).}]
+/* Returns -1 when the connection is no longer usable. */
+static int handle_stor(session_t *s, const char *name, long long fsize) {
+    if (!s->logged_in)               return reply(s->fd, "530 Not logged in\n");
+    if (!valid_name(name) || fsize < 0) return reply(s->fd, "553 File name not allowed\n");
+
+    char path[512];
+    snprintf(path, sizeof path, "%s/%s", SERVER_DIR, name);
+    FILE *fp = fopen(path, "wb");
+    if (!fp) return reply(s->fd, "550 Cannot create file\n");   /* before 150: client sends nothing */
+
+    if (reply(s->fd, "150 Ready\n") < 0) { fclose(fp); return -1; }
+
+    long long got = 0;
+    int disk_ok = 1;
+    char buf[CHUNK];
+    while (got < fsize) {
+        size_t need = (fsize - got) < CHUNK ? (size_t)(fsize - got) : CHUNK;
+        ssize_t n = recv(s->fd, buf, need, 0);
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) break;
+        if (disk_ok && fwrite(buf, 1, (size_t)n, fp) != (size_t)n) disk_ok = 0;
+        got += n;                      /* keep draining to stay in sync */
+        if (got == n || got == fsize) debug_data("C->S", buf, (size_t)n, got, fsize);
+    }
+    fclose(fp);
+
+    if (got < fsize) {
+        remove(path);
+        printf("[Server] STOR '%s' aborted: %lld / %lld bytes\n", name, got, fsize);
+        return -1;
+    }
+    if (!disk_ok) {
+        remove(path);
+        return reply(s->fd, "451 Local error in processing\n");
+    }
+    printf("[Server] STOR '%s': %lld bytes stored\n", name, got);
+    return reply(s->fd, "226 Transfer complete\n");
+}
+\end{lstlisting}
+
+\begin{itemize}
+  \item All checks and the \code{fopen} happen \emph{before} \code{150}.
+  \item \code{need = min(missing, 4096)}: the server never reads into the next command.
+  \item On a disk error the server still reads the full size, then replies \code{451}, so the
+        stream stays in step. If the client disconnects midway, the partial file is deleted.
+\end{itemize}
+
+\subsubsection{Download: \texttt{RETR}}
+
+\begin{lstlisting}[firstnumber=135, caption={\code{handle\_retr()} (\code{server.c}).}]
+static int handle_retr(session_t *s, const char *name) {
+    if (!s->logged_in)     return reply(s->fd, "530 Not logged in\n");
+    if (!valid_name(name)) return reply(s->fd, "553 File name not allowed\n");
+
+    char path[512];
+    snprintf(path, sizeof path, "%s/%s", SERVER_DIR, name);
+    FILE *fp = fopen(path, "rb");
+    struct stat st;
+    if (!fp || fstat(fileno(fp), &st) != 0 || !S_ISREG(st.st_mode)) {
+        if (fp) fclose(fp);
+        return reply(s->fd, "550 File not found\n");
+    }
+
+    /* The client cannot know the size in advance: announce it in the 150 line. */
+    if (reply(s->fd, "150 %lld\n", (long long)st.st_size) < 0) { fclose(fp); return -1; }
+
+    char buf[CHUNK];
+    size_t n;
+    long long sent = 0;
+    while ((n = fread(buf, 1, CHUNK, fp)) > 0) {
+        if (send_all(s->fd, buf, n) < 0) { fclose(fp); return -1; }
+        sent += (long long)n;
+        if (sent == (long long)n || sent == st.st_size) debug_data("S->C", buf, n, sent, st.st_size);
+    }
+    fclose(fp);
+    printf("[Server] RETR '%s': %lld bytes sent\n", name, sent);
+    return reply(s->fd, "226 Transfer complete\n");
+}
+\end{lstlisting}
+
+\noindent The client cannot know the size in advance, so the server sends it in the
+\code{150} line. The size is sent as decimal text, so it does not depend on byte order. The
+client (\code{do\_retr}, \code{client.c}:136--161) receives exactly that many bytes with
+\code{recv\_exact()}:
+
+\begin{lstlisting}[firstnumber=86, caption={\code{recv\_exact()} (\code{client.c}).}]
+/* Receive exactly size bytes from the socket into fp (or stdout). */
+static long long recv_exact(FILE *fp, long long size) {
+    char buf[CHUNK];
+    long long got = 0;
+    while (got < size) {
+        size_t need = (size - got) < CHUNK ? (size_t)(size - got) : CHUNK;
+        ssize_t n = recv(g_sock, buf, need, 0);
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) break;
+        fwrite(buf, 1, (size_t)n, fp);
+        got += n;
+    }
+    return got;
+}
+\end{lstlisting}
+
+\subsection{Step 6: \texttt{close()}}
+\label{sec:close}
+
+\begin{lstlisting}[firstnumber=230, caption={\code{end\_session()} (\code{server.c}).}]
+static void end_session(session_t *s, const char *why) {
+    close(s->fd);
+    printf("[Server] Session ended (%s)\n", why);
+    memset(s, 0, sizeof *s);
+    s->fd = -1;
+}
+\end{lstlisting}
+
+\noindent A session ends in one of two ways:
+
+\begin{itemize}
+  \item \textbf{\code{QUIT}}: the server replies \code{221} and closes; the client closes
+        after receiving \code{221}.
+  \item \textbf{EOF} (the \emph{EOF} arrow in Figure~\ref{fig:lifecycle}): the client closes
+        without \code{QUIT}; the server's \code{read\_line()} returns \code{0}.
+\end{itemize}
+
+\noindent \code{s->fd = -1} clears the session state; on the next iteration \code{select()}
+waits on \code{sfd} only, so the server is back at \code{accept()}.
+
+\subsection{Limitations}
+\label{sec:limits}
+
+\begin{itemize}
+  \item \textbf{One thread}: while a file is being transferred, the server does nothing else;
+        a second client has to wait until the transfer ends to receive \code{421}.
+  \item \textbf{No timeout}: a client that announces a size and stops sending blocks the
+        server (\code{SO\_RCVTIMEO} would fix it).
+  \item \textbf{No encryption}: the password and file contents travel in clear text; TLS
+        would be needed.
+  \item \textbf{Fixed account}: the only login is \code{admin}/\code{123}, written in
+        \code{server.c} (line 209); there is no user database.
+  \item No resume; a file with the same name is overwritten; file names cannot contain
+        spaces; \code{NLST} is limited to 8\,KiB.
+\end{itemize}
+
+\subsection{Key features}
+
+The core is the framing. \code{recv()} returns pieces of any length, so if the receiver looked
+for a terminator as in chat, one \code{0x0a} byte inside a file would shift every following
+command. Sending the size first lets the receiver simply count bytes; for the same reason,
+errors must be reported before \code{150}, while no file byte has been sent yet.
+
+The network is not reliable (slides 21--22). TCP handles ordering and retransmits lost
+packets, but two cases remain at the application level: \code{send()} may send only part of
+the data when the buffer is full, hence \code{send\_all}; and the connection may break midway,
+in which case the announced size tells the server the file is incomplete, so it is deleted.
+The MD5 check (Figure~\ref{fig:md5}) is end-to-end and also catches program errors.
+
+Latency is not zero (slide 23: an 89\,ms round trip from Hanoi to Washington). The time to
+transfer a small file depends on the number of round trips: \code{STOR} needs two, i.e.\
+about 180\,ms on that path. Standard FTP adds one more handshake by opening a data connection
+per file; here the file uses the existing connection. \code{TCP\_NODELAY} removes another
+40\,ms caused by Nagle's algorithm (Section~\ref{sec:nagle}).
+
+Bandwidth is not infinite (slide 24): Base64 turns 3 bytes into 4, i.e.\ 341\,KiB more for a
+1\,MiB file; sending raw bytes avoids this. The data is not compressed.
+
+The two machines may differ (slides 26 and 28). The client finds the server by host name
+(\code{gethostbyname}), not by a fixed IP address. Integers sent in binary would be misread if
+the machines differ in byte order or in the size of \code{long}, so the port goes through
+\code{htons} and the file size is sent as decimal text.
+
+Problems are hard to locate (slide 27): \code{./server -d} prints every protocol line in
+order, so the log shows at which step a session stopped.
+
+\clearpage
+\section{Evaluation}
+\label{sec:eval}
+
+Both programs ran on one machine over the loopback interface, with the server in debug mode.
+Test files: \code{photo.jpg} (JPEG, 4\,749 bytes) and \code{big.bin} (1\,MiB of random bytes).
+
+\subsection{A session}
+
+Figure~\ref{fig:session} frames each step in the same colour on both sides: boxes 0--1 are
+steps 1--4 (connection and \code{220}), boxes 2--8 are step 5, box 10 is step 6
+(\code{QUIT}). Box 9 is a second client, refused at its step 4. In particular:
+
+\begin{itemize}
+  \item \textbf{Box 4}: \code{ff d8 ff e0 \dots\ 4a 46} (yellow frame) is the JPEG header, so
+        the file travels as raw bytes; after 4\,096 + 653 = 4\,749 bytes the server replies
+        \code{226}.
+  \item \textbf{Box 6}: \code{RETR} receives the size in the line \code{150 4749}.
+  \item \textbf{Box 9}: client B is answered \code{421}; client A's session is not affected.
+\end{itemize}
+
+\noindent The times printed in the figure come from a single run while the server was writing
+its log; performance is measured in Section~\ref{sec:nagle}.
+
+\begin{figure}[H]
+  \centering
+  \begin{subfigure}{0.92\linewidth}
+    \centering
+    \includegraphics[width=\linewidth]{screenshots/1-session-server.png}
+    \caption{Server in debug mode.}
+  \end{subfigure}\\[6pt]
+  \begin{subfigure}{0.92\linewidth}
+    \centering
+    \includegraphics[width=\linewidth]{screenshots/1-session-client.png}
+    \caption{Client A.}
+  \end{subfigure}
+  \caption{One session; each step is framed in the same colour on both sides.}
+  \label{fig:session}
+\end{figure}
+
+\subsection{Data integrity}
+
+The original file (\code{samples/}), the file stored by the server (\code{server\_files/})
+and the file downloaded by the client (\code{received/}) have the same MD5: no byte changed
+across two transfers.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{screenshots/2-md5.png}
+  \caption{MD5 of the original, sent and received files.}
+  \label{fig:md5}
+\end{figure}
+
+\subsection{Performance: why \texttt{TCP\_NODELAY}}
+\label{sec:nagle}
+
+With the default settings (Nagle on), every small file takes about 40\,ms longer. The last
+block of a file is usually small (653 bytes for \code{photo.jpg}); Nagle's algorithm
+(RFC~896~\cite{rfc896}) holds it until the previous data is acknowledged, while the server
+delays its ACK (RFC~1122~\cite{rfc1122}) because it has nothing to send with it. Each side
+waits for the other until the delayed-ACK timer expires. Both sides therefore enable
+\code{TCP\_NODELAY}.
+
+Method: the client measures the time from receiving \code{150} to receiving \code{226}, i.e.\
+the data transfer only, without the round trip of the command itself; 30 runs per case, with
+the server not in debug mode; the ``Nagle on'' column uses the same source without the two
+\code{setsockopt(TCP\_NODELAY)} calls.
+
+\begin{table}[H]
+  \centering\small
+  \begin{tabular}{@{}l l r r@{}}
+    \toprule
+    & & \multicolumn{2}{c}{\textbf{median / max (ms)}} \\
+    \cmidrule(l){3-4}
+    \textbf{File} & \textbf{Direction} & \textbf{Nagle on} & \textbf{\code{TCP\_NODELAY}} \\
+    \midrule
+    \code{photo.jpg} & upload   & 43.59 / 47.68 & 0.091 / 0.331 \\
+    \code{photo.jpg} & download & 43.63 / 48.01 & 0.027 / 0.093 \\
+    \code{big.bin}   & upload   &  1.17 / 44.50 &  2.13 / 3.76 \\
+    \code{big.bin}   & download &  0.77 / 42.29 &  1.80 / 3.62 \\
+    \bottomrule
+  \end{tabular}
+  \caption{Transfer time on loopback, 30 runs each.}
+  \label{tab:bench}
+\end{table}
+
+\noindent For \code{photo.jpg} the median drops from about 43\,ms to under 0.1\,ms. For
+\code{big.bin} the median rises by about 1\,ms because each 4\,KiB block becomes its own
+segment, but the maximum drops from 44\,ms to under 4\,ms. Loopback measurements are only used
+to compare the two settings; they do not reflect a real network.
+
+\clearpage
+\section{Author and source code}
+
+Author: \textbf{nmhuei}
+
+\noindent GitHub: \url{https://github.com/nmhuei/distributed-systems/tree/main/practice}
+
+\begin{thebibliography}{9}\small
+  \bibitem{rfc959} J.~Postel, J.~Reynolds. \emph{File Transfer Protocol (FTP)}. RFC 959, 1985.
+  \bibitem{rfc896} J.~Nagle. \emph{Congestion Control in IP/TCP Internetworks}. RFC 896, 1984.
+  \bibitem{rfc1122} R.~Braden. \emph{Requirements for Internet Hosts -- Communication Layers}. RFC 1122, 1989.
+  \bibitem{csapp} R.~E.~Bryant, D.~R.~O'Hallaron. \emph{Computer Systems: A Programmer's Perspective}. Pearson.
+\end{thebibliography}
+
+\end{document}

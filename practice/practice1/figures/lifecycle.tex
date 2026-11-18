@@ -3,6 +3,8 @@
 \begin{document}
 \begin{tikzpicture}
   \def\cx{0} \def\sx{4.9}
+  % Session area, drawn first so the boxes sit on top of it
+  \draw[boxline, fill=session, line width=0.6pt] (-2.1,-4.12) rectangle (7.0,-6.23);
   \node[lbl] at (\cx,0.95) {Client};
   \node[lbl] at (\sx,0.95) {Server};
 
@@ -23,10 +25,6 @@
   \node[fn] (se) at (\sx,-6.9)  {read};
   \node[fn] (sx) at (\sx,-8.05) {close};
 
-  % Session area
-  \begin{scope}[on background layer]
-    \draw[boxline, fill=session, line width=0.6pt] (-2.1,-4.12) rectangle (7.0,-6.23);
-  \end{scope}
   \node[lbl, anchor=east, align=left] at (-2.3,-5.17) {Client /\\Server\\Session};
 
   % Vertical flow

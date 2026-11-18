@@ -12,10 +12,11 @@ practice/practice_1.c
 practice/practice1/evidence/
 practice/practice1/screenshots/*-raw.png
 
-# LaTeX report: not finalised yet
-practice/practice1/01.tcp.file.transfer.*
-practice/practice1/build.sh
+# LaTeX build artifacts
 practice/practice1/figures/*.pdf
 *.aux
 *.log
 *.out
+*.toc
+*.lof
+*.lot

@@ -1,12 +1,8 @@
 # Practical Work 1: TCP File Transfer
 
-> Bản tiếng Việt của báo cáo `01.tcp.file.transfer.tex`. Code trích nguyên văn, kèm số dòng.
-
----
-
 ### 1. Tổng quan
 
-Mục tiêu (slide 49): truyền file 1–1 qua TCP trên dòng lệnh, xây trên hệ thống chat có sẵn. Giữ nguyên mô hình chat (một kết nối TCP, gõ một dòng là gửi một dòng) và thêm:
+Mục tiêu: truyền file 1–1 qua TCP trên dòng lệnh, xây trên hệ thống chat có sẵn. Giữ nguyên mô hình chat và thêm:
 
 - lệnh và mã phản hồi theo FTP (RFC 959): `USER`, `PASS`, `STOR`, `RETR`, `NLST`, `QUIT`; chat có tiền tố `MSG`;
 - cách đóng khung để byte của file đi chung kết nối với lệnh (mục 2);
@@ -110,7 +106,7 @@ Client (`client.c:213–214`):
 
 - `socket(AF_INET, SOCK_STREAM, 0)`: tạo socket TCP/IPv4, trả về một file descriptor. Lúc này socket chưa có địa chỉ, chưa nối với ai.
 - `SO_REUSEADDR`: chạy lại server ngay được, không phải chờ cổng hết `TIME_WAIT`.
-- `SIGPIPE` bị bỏ qua (client cũng vậy, dòng 208): nếu bên kia đóng kết nối giữa lúc đang gửi, `send()` chỉ trả lỗi thay vì giết tiến trình.
+- `SIGPIPE` bị bỏ qua: nếu bên kia đóng kết nối giữa lúc đang gửi, `send()` chỉ trả lỗi thay vì giết tiến trình.
 
 #### 4.2. Bước 2: server `bind()` và `listen()`
 
@@ -160,7 +156,7 @@ Client (`client.c:210–229`):
     }
 ```
 
-- `gethostbyname`: kết nối bằng tên máy (`localhost`, tên trong mạng), không ghi cứng IP.
+- `gethostbyname`: kết nối bằng tên máy, không ghi cứng IP.
 - `TCP_NODELAY`: tắt thuật toán Nagle (lý do ở mục 5.3).
 - `connect`: bắt tay 3 bước (mũi tên *Connection request*). Server **không cần đã gọi `accept()`**: kernel của server bắt tay thay nó, kết nối nằm trong hàng đợi của `listen` cho đến khi được lấy ra.
 
@@ -274,7 +270,7 @@ static int read_line(int fd, char *buf, int maxlen) {
 
 **Vì sao đọc từng byte:** đọc một khối lớn có thể lấy luôn những byte đầu của file đi ngay sau `STOR photo.jpg 4749\n`. Lệnh ngắn nên đọc từng byte tốn ít; dữ liệu file vẫn đọc theo khối 4 KiB.
 
-`process_cmd()` (`server.c:188–228`) tách động từ, kiểm tra đăng nhập, rồi gọi `handle_stor`/`handle_retr`; `QUIT` trả `221` và báo đóng phiên. Mọi phản hồi đi qua `reply()`. Với `-d`, server in mọi dòng nhận/gửi (`[C->S]`, `[S->C]`) và vài byte đầu của khối dữ liệu đầu/cuối.
+`process_cmd()` (`server.c:189–228`) tách động từ, kiểm tra đăng nhập, rồi gọi `handle_stor`/`handle_retr`; `QUIT` trả `221` và báo đóng phiên. Mọi phản hồi đi qua `reply()`. Với `-d`, server in mọi dòng nhận/gửi (`[C->S]`, `[S->C]`) và vài byte đầu của khối dữ liệu đầu/cuối.
 
 ##### 4.5.3. Client đọc phản hồi
 
@@ -417,7 +413,7 @@ static void end_session(session_t *s, const char *why) {
 
 Hai cách kết thúc một phiên:
 
-- **`QUIT`** (bình thường): server trả `221` rồi đóng; client đóng sau khi nhận `221`.
+- **`QUIT`**: server trả `221` rồi đóng; client đóng sau khi nhận `221`.
 - **EOF** (mũi tên *EOF* trên Hình 4): client đóng mà không gửi `QUIT`; `read_line()` của server nhận `0`.
 
 `s->fd = -1` xóa trạng thái phiên; vòng sau `select()` chỉ còn chờ `sfd`, tức là server quay lại `accept()`.
@@ -427,20 +423,22 @@ Hai cách kết thúc một phiên:
 - **Một luồng**: trong lúc truyền file, server không làm gì khác; client thứ hai phải chờ hết lượt truyền mới nhận `421`.
 - **Không có timeout**: client báo kích thước rồi ngừng gửi sẽ chặn server (`SO_RCVTIMEO` sẽ sửa được).
 - **Không mã hóa**: mật khẩu và nội dung file đi dạng rõ; cần TLS.
-- Không resume; file trùng tên bị ghi đè; tên file không có dấu cách; `NLST` tối đa 8 KB.
+- **Tài khoản cố định**: chỉ có `admin`/`123`, ghi cứng trong `server.c` (dòng 209); không có cơ sở dữ liệu người dùng.
+- Không resume; file trùng tên bị ghi đè; tên file không có dấu cách; `NLST` tối đa 8 KiB.
 
-#### 4.8. Những điểm nổi bật
+#### 4.8. Tính năng nổi bật
 
-| Điểm nổi bật | Mục | Tránh sai lầm (slide 21–28) |
-| :--- | :---: | :--- |
-| Luồng byte không bao giờ lệch: đếm byte, lỗi báo trước `150` | 2, 4.5.4 | |
-| `send` gửi thiếu vẫn đủ; mất kết nối thì xóa file dở; không chết vì `SIGPIPE` | 4.1, 4.5 | mạng tin cậy |
-| Không có độ trễ 40 ms ở file nhỏ (`TCP_NODELAY`) | 5.3 | độ trễ bằng 0 |
-| Byte thô, không Base64; bộ nhớ cố định 4 KiB | 2, 4.5.4 | băng thông vô hạn |
-| Kết nối bằng tên máy | 4.3 | topology không đổi |
-| `htons`/`htonl`; kích thước dạng thập phân | 4.2, 4.5.5 | mạng đồng nhất |
-| Chế độ debug `-d` | 5.1 | |
+Cốt lõi là cách đóng khung. `recv()` trả về đoạn byte có độ dài bất kỳ, nên nếu tìm ký tự kết thúc như khi chat, một byte `0x0a` trong file sẽ làm lệch mọi lệnh sau. Báo trước kích thước cho phép bên nhận chỉ cần đếm byte; vì vậy lỗi cũng phải báo trước `150`, lúc chưa có byte file nào được gửi.
 
+Mạng không tin cậy (slide 21–22). TCP lo thứ tự và truyền lại gói mất, nhưng không xử lý hai trường hợp ở tầng ứng dụng: `send()` gửi thiếu khi buffer đầy, nên cần `send_all`; và kết nối đứt giữa chừng, khi đó server biết file chưa đủ nhờ kích thước báo trước nên xóa file dở. MD5 (Hình 7) kiểm tra từ đầu này đến đầu kia, bắt được cả lỗi của chương trình mà checksum TCP không thấy.
+
+Độ trễ không bằng 0 (slide 23: 89 ms khứ hồi Hà Nội – Washington). Thời gian truyền file nhỏ phụ thuộc vào số vòng khứ hồi: `STOR` cần hai vòng, tức khoảng 180 ms trên đường đó. FTP chuẩn tốn thêm một lần bắt tay vì mở kết nối dữ liệu riêng cho mỗi file; ở đây file đi trên kết nối sẵn có. `TCP_NODELAY` bỏ thêm 40 ms chờ do Nagle (mục 5.3).
+
+Băng thông có hạn (slide 24): Base64 biến 3 byte thành 4, tức thêm 341 KiB cho file 1 MiB; gửi byte thô tránh được phần này. Bài làm chưa nén dữ liệu.
+
+Máy hai đầu có thể khác nhau (slide 26, 28). Client tìm server bằng tên máy (`gethostbyname`), không bằng IP cố định. Số nguyên gửi dạng nhị phân sẽ sai nếu hai máy khác thứ tự byte hoặc khác độ dài `long`, nên cổng đi qua `htons` và kích thước file được gửi dạng số thập phân.
+
+Khó tìm lỗi (slide 27): `./server -d` in từng dòng giao thức theo thứ tự, nên nhìn log là biết phiên dừng ở bước nào.
 ---
 
 ### 5. Đánh giá
@@ -449,7 +447,7 @@ Chạy trên một máy qua loopback, server bật `-d`. File thử: `photo.jpg`
 
 #### 5.1. Một phiên làm việc
 
-Hình 6 đóng khung từng bước, cùng màu ở hai bên: khung 0–1 là bước 1–4 (kết nối và `220`), khung 2–9 là bước 5, khung 10 là bước 6 (`QUIT`). Đáng chú ý:
+Hình 6 đóng khung từng bước, cùng màu ở hai bên: khung 0–1 là bước 1–4 (kết nối và `220`), khung 2–8 là bước 5, khung 10 là bước 6 (`QUIT`). Khung 9 là một client thứ hai, bị từ chối ở bước 4 của nó. Trong đó:
 
 - **Khung 4**: `ff d8 ff e0 … 4a 46` (khung vàng) là header JPEG, tức file đi dạng byte thô; đủ 4.096 + 653 = 4.749 byte thì server trả `226`.
 - **Khung 6**: `RETR` nhận kích thước trong dòng `150 4749`.
@@ -471,9 +469,9 @@ File gốc (`samples/`), file server nhận (`server_files/`) và file client t�
 
 #### 5.3. Hiệu năng: vì sao cần `TCP_NODELAY`
 
-Khi để mặc định (Nagle bật), mỗi file nhỏ chậm thêm khoảng 40 ms. Khối cuối của file thường nhỏ (653 byte với `photo.jpg`); Nagle (RFC 896) giữ nó lại chờ ACK, còn server lại trì hoãn ACK (RFC 1122) vì chưa có gì để gửi kèm. Hai bên chờ nhau đến khi bộ đếm delayed ACK hết hạn. Bắt gói tin xác nhận điều này: khối 653 byte rời client 40 ms sau khối đầu. Vì vậy cả hai phía đều bật `TCP_NODELAY`.
+Khi để mặc định (Nagle bật), mỗi file nhỏ chậm thêm khoảng 40 ms. Khối cuối của file thường nhỏ (653 byte với `photo.jpg`); Nagle (RFC 896) giữ nó lại chờ ACK, còn server lại trì hoãn ACK (RFC 1122) vì chưa có gì để gửi kèm. Hai bên chờ nhau đến khi bộ đếm delayed ACK hết hạn. Vì vậy cả hai phía đều bật `TCP_NODELAY`.
 
-Cách đo: client tính thời gian từ `150` đến `226`, 30 lần mỗi trường hợp, server không bật `-d`; cột "Nagle bật" là cùng mã nguồn, bỏ hai lệnh `setsockopt(TCP_NODELAY)`. Đơn vị ms, median / max:
+Cách đo: client tính thời gian từ lúc nhận `150` đến lúc nhận `226`, tức chỉ phần truyền dữ liệu, không tính vòng khứ hồi của lệnh; 30 lần mỗi trường hợp, server không bật `-d`; cột "Nagle bật" là cùng mã nguồn, bỏ hai lệnh `setsockopt(TCP_NODELAY)`. Đơn vị ms, median / max:
 
 | File | Chiều | Nagle bật | `TCP_NODELAY` |
 | :--- | :--- | ---: | ---: |
@@ -482,12 +480,12 @@ Cách đo: client tính thời gian từ `150` đến `226`, 30 lần mỗi trư
 | `big.bin` | upload | 1,17 / 44,50 | 2,13 / 3,76 |
 | `big.bin` | download | 0,77 / 42,29 | 1,80 / 3,62 |
 
-File nhỏ nhanh hơn hàng trăm lần. File 1 MiB chậm hơn khoảng 1 ms ở median nhưng không còn trường hợp 44 ms. Số đo trên loopback chỉ dùng để so sánh hai cấu hình, không phản ánh mạng thật.
+Với `photo.jpg`, median giảm từ khoảng 43 ms xuống dưới 0,1 ms. Với `big.bin`, median tăng khoảng 1 ms vì mỗi khối 4 KiB thành một segment riêng, nhưng thời gian tối đa giảm từ 44 ms xuống dưới 4 ms. Số đo trên loopback chỉ dùng để so sánh hai cấu hình, không phản ánh mạng thật.
 
 ---
 
 ### 6. Tác giả và mã nguồn
 
-Tác giả: **nmhuei** (bài cá nhân).
+Tác giả: **nmhuei**
 
 GitHub: <https://github.com/nmhuei/distributed-systems/tree/main/practice>

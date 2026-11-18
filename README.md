@@ -3,7 +3,7 @@
 ## Practical Work 1: TCP file transfer (`practice/`)
 
 1–1 file transfer over a single TCP connection: chat, FTP-style commands and raw file
-bytes share one socket. Report: [`practice/practice1/report.md`](practice/practice1/report.md).
+bytes share one socket. Reports: [`01.tcp.file.transfer.pdf`](practice/practice1/01.tcp.file.transfer.pdf) (English, LaTeX) and [`report.md`](practice/practice1/report.md) (Vietnamese).
 
 ### Build
 
