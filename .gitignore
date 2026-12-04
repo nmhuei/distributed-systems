@@ -1,19 +1,47 @@
-# Build outputs
-practice/server
-practice/client
+# Generated build outputs
+/practice/.build/
+/practice/server
+/practice/client
+/rpc/.build/
+/rpc/server
+/rpc/client
+/MPI/.build/
+/MPI/transfer
+/WordCount/.build/
+/WordCount/wordcount
+/LongestPath/.build/
+/LongestPath/longestpath
 
-# Created at run time
-practice/server_files/
-practice/received/
+# Runtime data
+/practice/server_files/
+/practice/received/
+/rpc/server_files/
+/rpc/received/
+/MPI/server_files/
+/MPI/received/
 
-# Local notes and test tooling
-practice/.obsidian/
-practice/practice_1.c
-practice/practice1/evidence/
-practice/practice1/screenshots/*-raw.png
+# Local notes, slides, reports, tests, samples, and evidence (kept local only)
+/.obsidian/
+/practice/.obsidian/
+/slide/
+/practice/evidence/
+/practice/report/
+/practice/tests/
+/rpc/evidence/
+/rpc/report/
+/rpc/tests/
+/rpc/samples/
+/MPI/report/
+/MPI/tests/
+/MPI/samples/
+/WordCount/report/
+/WordCount/tests/
+/WordCount/samples/
+/LongestPath/report/
+/LongestPath/tests/
+/LongestPath/samples/
 
-# LaTeX build artifacts
-practice/practice1/figures/*.pdf
+__pycache__/
 *.aux
 *.log
 *.out

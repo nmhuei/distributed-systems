@@ -1,35 +1,55 @@
 # Distributed Systems (USTH)
 
-## Practical Work 1: TCP file transfer (`practice/`)
+Source code for Practical Works 1–5:
 
-1–1 file transfer over a single TCP connection: chat, FTP-style commands and raw file
-bytes share one socket. Reports: [`01.tcp.file.transfer.pdf`](practice/practice1/01.tcp.file.transfer.pdf) (English, LaTeX) and [`report.md`](practice/practice1/report.md) (Vietnamese).
+- `practice/`: PW1 — TCP file transfer (C)
+- `rpc/`: PW2 — gRPC file transfer (C++17, Protocol Buffers)
+- `MPI/`: PW3 — MPI file transfer (C++17, Open MPI)
+- `WordCount/`: PW4 — MapReduce Word Count (C++17)
+- `LongestPath/`: PW5 — MapReduce Longest Path (C++17)
 
-### Build
+## PW1 — TCP (`practice/`)
 
 ```bash
 cd practice
-make            # builds ./server and ./client
+make
+./server            # terminal 1
+./client            # terminal 2
 ```
 
-### Run
+## PW2 — RPC (`rpc/`)
 
 ```bash
-./server [-d] [port]        # default port 2121; -d prints every protocol line
-./client [host] [port]      # default localhost 2121
+cd rpc
+make
+./server            # terminal 1 (add -d for debug output)
+./client upload <file>
+./client download <filename>
 ```
 
-Type a line in the server terminal to chat with the connected client.
+`RPC_ADDRESS` overrides the default endpoint (`127.0.0.1:50051`).
 
-### Client commands
+## PW3 — MPI (`MPI/`)
 
-| Command | Action |
-| :--- | :--- |
-| `/user <name>`, `/pass <password>` | log in (test account: `admin` / `123`) |
-| `/stor <path>` | upload a local file to `server_files/` |
-| `/retr <name>` | download a file into `received/` |
-| `/list` | list files on the server |
-| `/quit` | close the session |
-| any other text | chat message |
+```bash
+cd MPI
+make
+mpirun -np 2 ./transfer [-d] upload <file>
+mpirun -np 2 ./transfer [-d] download <filename>
+```
 
-Test files are in `practice/samples/` (`photo.jpg`, `big.bin`).
+## PW4 — Word Count (`WordCount/`)
+
+```bash
+cd WordCount
+make
+./wordcount [-d] [-j workers] <file> [file ...]
+```
+
+## PW5 — Longest Path (`LongestPath/`)
+
+```bash
+cd LongestPath
+make
+./longestpath [-d] [-j workers] <file> [file ...]
+```

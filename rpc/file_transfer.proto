@@ -1,0 +1,22 @@
+syntax = "proto3";
+
+package filetransfer;
+
+service FileTransfer {
+  rpc Upload (stream Chunk) returns (Reply);
+  rpc Download (Request) returns (stream Chunk);
+}
+
+message Request {
+  string filename = 1;
+}
+
+message Chunk {
+  string filename = 1;
+  bytes data = 2;
+}
+
+message Reply {
+  bool success = 1;
+  string message = 2;
+}
