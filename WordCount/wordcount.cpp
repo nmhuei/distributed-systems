@@ -61,11 +61,11 @@ bool make_splits(const vector<string>& files, int workers, vector<Split>& splits
         size_t parts = (per_file > 1 && sz >= MIN_SPLIT)
                            ? min<size_t>(per_file, size_t(sz / MIN_SPLIT)) : 1;
         if (parts <= 1) splits.push_back({path, 0, sz});
-        else {
-            uint64_t step = (sz + parts - 1) / parts;
-            for (uint64_t b = 0; b < sz; b += step)
-                splits.push_back({path, b, min(sz, b + step)});
-        }
+        else
+            for (size_t i = 0; i < parts; i++) {
+                uint64_t b = sz * i / parts, e = sz * (i + 1) / parts;
+                splits.push_back({path, b, e});
+            }
     }
     return true;
 }
@@ -164,7 +164,7 @@ bool run_mr(const vector<string>& files, const Config& cfg,
         cerr << fixed << setprecision(3) << "[Reduce] " << keys << " keys -> "
              << out_n << " lines (" << ms << " ms)\n";
     }
-    return cout.good();
+    cout.flush(); return cout.good();
 }
 
 template <class Emit>

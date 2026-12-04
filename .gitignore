@@ -11,6 +11,7 @@
 /WordCount/wordcount
 /LongestPath/.build/
 /LongestPath/longestpath
+/GlusterFS/.build/
 
 # Runtime data
 /practice/server_files/
@@ -20,10 +21,11 @@
 /MPI/server_files/
 /MPI/received/
 
-# Local notes, slides, reports, tests, samples, and evidence (kept local only)
+# Local notes, slides, reports, tests, and evidence (kept local only)
 /.obsidian/
 /practice/.obsidian/
 /slide/
+/5. dist fs.md.pdf
 /practice/evidence/
 /practice/report/
 /practice/tests/
@@ -33,13 +35,11 @@
 /rpc/samples/
 /MPI/report/
 /MPI/tests/
-/MPI/samples/
 /WordCount/report/
 /WordCount/tests/
-/WordCount/samples/
 /LongestPath/report/
 /LongestPath/tests/
-/LongestPath/samples/
+/GlusterFS/report/
 
 __pycache__/
 *.aux

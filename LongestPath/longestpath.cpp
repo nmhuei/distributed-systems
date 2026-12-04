@@ -58,11 +58,11 @@ static bool make_splits(const vector<string>& files, int workers, vector<Split>&
         if (ec) { cerr << "Cannot stat " << path << '\n'; return false; }
         size_t parts = (per > 1 && sz >= MIN_SPLIT)
             ? min<size_t>(per, size_t(sz / MIN_SPLIT)) : 1;
-        if (sz == 0 || parts <= 1) splits.push_back({path, 0, sz});
-        else {
-            uint64_t step = (sz + parts - 1) / parts;
-            for (uint64_t b = 0; b < sz; b += step)
-                splits.push_back({path, b, min(sz, b + step)});
+        if (sz == 0 || parts <= 1) {
+            splits.push_back({path, 0, sz});
+        } else for (size_t i = 0; i < parts; i++) {
+            uint64_t b = sz * i / parts, e = sz * (i + 1) / parts;
+            splits.push_back({path, b, e});
         }
     }
     return true;
@@ -106,16 +106,17 @@ static bool run_mapreduce(const vector<string>& files, const Config& cfg) {
     vector<thread> mappers, reducers;
     for (int w = 0; w < nw; w++) {
         mappers.emplace_back([&, w]() {
+            size_t since = 0;
             auto emit = [&](const string& k, const string& v) {
                 ecnt[w]++;
                 auto& b = mapped[w][k];
                 b.push_back(v);
-                if (b.size() >= COMBINE_BATCH) b = combiner(k, b);
+                if (++since >= COMBINE_BATCH) { b = combiner(k, b); since = 0; }
             };
             for (size_t s = w; s < splits.size() && ok; s += nw) {
                 const auto& sp = splits[s];
                 ifstream in(sp.path, ios::binary);
-                if (!in) { cerr << "Cannot open " << sp.path << '\n'; ok = false; return; }
+                if (!in) { cerr << ("Cannot open " + sp.path + '\n'); ok = false; return; }
                 if (sp.begin > 0) {
                     in.seekg(streamoff(sp.begin - 1));
                     string skip; getline(in, skip);
@@ -126,7 +127,7 @@ static bool run_mapreduce(const vector<string>& files, const Config& cfg) {
                     if (!line.empty() && line.back() == '\r') line.pop_back();
                     mapper(line, emit);
                 }
-                if (in.bad()) { cerr << "Read error in " << sp.path << '\n'; ok = false; return; }
+                if (in.bad()) { cerr << ("Read error in " + sp.path + '\n'); ok = false; return; }
             }
             for (auto& [k, vals] : mapped[w]) {
                 vals = combiner(k, vals); ccnt[w] += vals.size();
@@ -171,7 +172,7 @@ static bool run_mapreduce(const vector<string>& files, const Config& cfg) {
         cerr << "[Reduce] " << ukeys << " keys -> " << out_lines << " lines ("
              << fixed << setprecision(3) << ms << " ms)\n";
     }
-    return cout.good();
+    cout.flush(); return cout.good();
 }
 
 int main(int argc, char** argv) {

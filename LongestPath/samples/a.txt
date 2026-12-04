@@ -1,0 +1,3 @@
+/a/file
+/home/a/long-name.txt
+/var/log/app.log

@@ -1,12 +1,13 @@
 # Distributed Systems (USTH)
 
-Source code for Practical Works 1–5:
+Source code for Practical Works 1–6:
 
 - `practice/`: PW1 — TCP file transfer (C)
 - `rpc/`: PW2 — gRPC file transfer (C++17, Protocol Buffers)
 - `MPI/`: PW3 — MPI file transfer (C++17, Open MPI)
 - `WordCount/`: PW4 — MapReduce Word Count (C++17)
 - `LongestPath/`: PW5 — MapReduce Longest Path (C++17)
+- `GlusterFS/`: PW6 — GlusterFS distributed-replicated filesystem (Docker lab & benchmarks)
 
 ## PW1 — TCP (`practice/`)
 
@@ -52,4 +53,13 @@ make
 cd LongestPath
 make
 ./longestpath [-d] [-j workers] <file> [file ...]
+```
+
+## PW6 — GlusterFS (`GlusterFS/`)
+
+```bash
+docker build -t gluster-lab GlusterFS/
+bash GlusterFS/run_lab.sh up
+bash GlusterFS/run_lab.sh bench
+bash GlusterFS/run_lab.sh down
 ```

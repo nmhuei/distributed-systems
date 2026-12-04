@@ -166,7 +166,7 @@ int main(int argc, char** argv) {
     }
 
     std::error_code ec;
-    fs::create_directories(rank == 0 ? "received" : "server_files", ec);
+    if (rank == 1 || !upload) fs::create_directories(rank == 0 ? "received" : "server_files", ec);
     int dir_ok = !ec, all_ok = 0;
     MPI_Allreduce(&dir_ok, &all_ok, 1, MPI_INT, MPI_MIN, MPI_COMM_WORLD);
     if (!all_ok) {
