@@ -1,0 +1,8 @@
+indexes:
+- kind: Score
+  properties:
+  - name: difficulty
+  - name: seconds
+    direction: asc
+  - name: created_at
+    direction: asc

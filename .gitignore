@@ -12,6 +12,7 @@
 /LongestPath/.build/
 /LongestPath/longestpath
 /GlusterFS/.build/
+/Sudoku/.build/
 
 # Runtime data
 /practice/server_files/
@@ -26,6 +27,8 @@
 /practice/.obsidian/
 /slide/
 /5. dist fs.md.pdf
+/6. cloud.md.pdf
+/submit_reports/
 /practice/evidence/
 /practice/report/
 /practice/tests/
@@ -40,6 +43,7 @@
 /LongestPath/report/
 /LongestPath/tests/
 /GlusterFS/report/
+/Sudoku/report/
 
 __pycache__/
 *.aux

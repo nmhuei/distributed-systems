@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>GAE Sudoku</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <div class="page">
+    <header class="topbar">
+      <div>
+        <h1>GAE Sudoku</h1>
+        <p class="subtitle">Stateless Flask service on Google App Engine</p>
+      </div>
+      <div class="meta">
+        <span class="pill" id="timer">00:00</span>
+        <span class="pill pill-store" id="backend-badge">store: {{ backend }}</span>
+      </div>
+    </header>
+
+    <main class="layout">
+      <section class="board-card">
+        <div class="controls">
+          <select id="difficulty" aria-label="Difficulty">
+            <option value="easy" selected>Easy (40 clues)</option>
+            <option value="medium">Medium (32 clues)</option>
+            <option value="hard">Hard (26 clues)</option>
+          </select>
+          <button id="btn-new" class="primary">New Game</button>
+          <button id="btn-check">Check</button>
+          <button id="btn-hint">Hint</button>
+          <button id="btn-solve">Solve</button>
+          <button id="btn-clear">Clear</button>
+        </div>
+
+        <div id="grid" class="grid" role="grid" aria-label="Sudoku board"></div>
+        <div id="status" class="status">Ready.</div>
+      </section>
+
+      <aside class="side-card">
+        <h2>Leaderboard</h2>
+        <p class="side-note">Fastest verified solves (<span id="lb-diff">easy</span>)</p>
+        <form id="score-form" class="score-form hidden">
+          <input id="player-name" type="text" maxlength="24" placeholder="Your name" required>
+          <button type="submit" class="primary">Save Score</button>
+        </form>
+        <table class="scores">
+          <thead>
+            <tr><th>#</th><th>Player</th><th>Time</th></tr>
+          </thead>
+          <tbody id="score-body">
+            <tr><td colspan="3" class="empty">No scores yet.</td></tr>
+          </tbody>
+        </table>
+      </aside>
+    </main>
+  </div>
+  <script src="/static/app.js"></script>
+</body>
+</html>
