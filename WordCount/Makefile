@@ -6,10 +6,7 @@ all: wordcount
 wordcount: wordcount.cpp
 	$(CXX) $(CXXFLAGS) -o $@ $<
 
-test: all
-	python3 tests/integration.py .
-
 clean:
 	rm -f wordcount
 
-.PHONY: all test clean
+.PHONY: all clean

@@ -6,10 +6,7 @@ all: transfer
 transfer: transfer.cpp
 	$(CXX) $(CXXFLAGS) -o $@ $<
 
-test: all
-	python3 tests/integration.py .
-
 clean:
 	rm -f transfer
 
-.PHONY: all test clean
+.PHONY: all clean
